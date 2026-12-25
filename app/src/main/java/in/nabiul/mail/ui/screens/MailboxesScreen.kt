@@ -2,6 +2,7 @@ package `in`.nabiul.mail.ui.screens
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -205,12 +206,16 @@ fun MailboxesScreen(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = if (isActive) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                     } else {
                         MaterialTheme.colorScheme.surface
                     }
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = if (isActive) 3.dp else 1.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isActive) IndigoPrimary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))

@@ -122,6 +122,8 @@ import `in`.nabiul.mail.ui.screens.SentScreen
 import `in`.nabiul.mail.ui.screens.SettingsScreen
 import `in`.nabiul.mail.ui.theme.AmberWarm
 import `in`.nabiul.mail.ui.theme.CyanAccent
+import `in`.nabiul.mail.ui.theme.DeepIndigo
+import `in`.nabiul.mail.ui.theme.DeepMidnight
 import `in`.nabiul.mail.ui.theme.EmeraldOtp
 import `in`.nabiul.mail.ui.theme.IndigoPrimary
 import `in`.nabiul.mail.ui.theme.NabiulMailTheme
@@ -693,10 +695,10 @@ fun NabiulMailApp(
                                     .fillMaxWidth()
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(IndigoPrimary, VioletSecondary, CyanAccent)
+                                            listOf(DeepMidnight, DeepIndigo, Color(0xFF1E3A8A))
                                         )
                                     )
-                                    .padding(horizontal = 20.dp, vertical = 22.dp)
+                                    .padding(horizontal = 20.dp, vertical = 24.dp)
                             ) {
                                 Column {
                                     Text(
@@ -867,8 +869,9 @@ fun NabiulMailApp(
                         // Gmail-style Clean Search Bar with 3-Line Menu & Account Avatar
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shadowElevation = 2.dp,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            shadowElevation = 1.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .statusBarsPadding()
@@ -955,7 +958,9 @@ fun NabiulMailApp(
                         }
                     },
                     bottomBar = {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                             NavTab.entries.forEach { tab ->
                                 NavigationBarItem(
                                     selected = currentTab == tab,
@@ -975,6 +980,7 @@ fun NabiulMailApp(
                                     label = { Text(tab.label, maxLines = 1) }
                                 )
                             }
+                        }
                         }
                     }
                 ) { padding ->

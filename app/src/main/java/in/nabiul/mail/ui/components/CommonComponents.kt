@@ -1,6 +1,8 @@
 package `in`.nabiul.mail.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.nabiul.mail.model.MailboxAccount
 import `in`.nabiul.mail.ui.theme.CyanAccent
+import `in`.nabiul.mail.ui.theme.DeepIndigo
+import `in`.nabiul.mail.ui.theme.DeepMidnight
 import `in`.nabiul.mail.ui.theme.EmeraldOtp
 import `in`.nabiul.mail.ui.theme.IndigoPrimary
 import `in`.nabiul.mail.ui.theme.VioletSecondary
@@ -71,13 +75,14 @@ fun ActiveMailboxCard(
     onOpenSwitcher: () -> Unit
 ) {
     val gradient = Brush.linearGradient(
-        colors = listOf(IndigoPrimary, VioletSecondary, CyanAccent)
+        colors = listOf(DeepMidnight, DeepIndigo, Color(0xFF1E3A8A))
     )
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(gradient)
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
             .padding(18.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
