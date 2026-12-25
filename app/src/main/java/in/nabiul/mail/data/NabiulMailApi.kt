@@ -1,6 +1,7 @@
 package `in`.nabiul.mail.data
 
 import `in`.nabiul.mail.model.AdminAddressItem
+import `in`.nabiul.mail.model.AdminUserItem
 import `in`.nabiul.mail.model.EmailMessage
 import `in`.nabiul.mail.model.EmailParser
 import `in`.nabiul.mail.model.MailboxAccount
@@ -366,6 +367,74 @@ class NabiulMailApi(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    suspend fun fetchAdminUsers(
+        adminPassword: String
+    ): Result<List<AdminUserItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/admin/users?limit=100&offset=0")
+                .header("x-admin-auth", adminPassword)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
+                val arr = JSONObject(body).optJSONArray("results") ?: JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            AdminUserItem(
+                                id = o.optInt("id", 0),
+                                email = o.optString("user_email", ""),
+                                addressCount = o.optInt("address_count", 0),
+                                createdAt = o.optString("created_at", "")
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun adminCreateUser(
+        adminPassword: String,
+        email: String,
+        password: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("email", email.trim())
+                put("password", password)
+            }
+            val req = Request.Builder()
+                .url("${baseUrl()}/admin/users")
+                .header("x-admin-auth", adminPassword)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
+            }
+        }
+    }
+
+    suspend fun adminDeleteUser(
+        adminPassword: String,
+        userId: Int
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/admin/users/$userId")
+                .header("x-admin-auth", adminPassword)
+                .delete()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
             }
         }
     }

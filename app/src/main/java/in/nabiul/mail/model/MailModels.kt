@@ -39,6 +39,13 @@ data class AdminAddressItem(
     val mailCount: Int
 )
 
+data class AdminUserItem(
+    val id: Int,
+    val email: String,
+    val addressCount: Int,
+    val createdAt: String
+)
+
 enum class AppThemeMode(val label: String) {
     COLORFUL("Colorful"),
     DARK("Dark"),

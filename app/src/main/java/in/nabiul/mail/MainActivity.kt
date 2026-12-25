@@ -45,14 +45,17 @@ import androidx.compose.ui.unit.dp
 import `in`.nabiul.mail.data.MailboxStorage
 import `in`.nabiul.mail.data.NabiulMailApi
 import `in`.nabiul.mail.model.AdminAddressItem
+import `in`.nabiul.mail.model.AdminUserItem
 import `in`.nabiul.mail.model.EmailMessage
 import `in`.nabiul.mail.model.MailboxAccount
 import `in`.nabiul.mail.model.NameSequenceGenerator
 import `in`.nabiul.mail.model.ServerSettings
+import `in`.nabiul.mail.ui.components.AuthorizedLoginScreen
 import `in`.nabiul.mail.ui.components.CloudSyncDialog
 import `in`.nabiul.mail.ui.components.CreateCustomEmailDialog
 import `in`.nabiul.mail.ui.components.MailboxSwitcherSheet
 import `in`.nabiul.mail.ui.components.OtpPillButton
+import `in`.nabiul.mail.ui.screens.AboutDeveloperScreen
 import `in`.nabiul.mail.ui.screens.AdminScreen
 import `in`.nabiul.mail.ui.screens.InboxScreen
 import `in`.nabiul.mail.ui.screens.MailDetailScreen
@@ -109,6 +112,7 @@ fun NabiulMailApp() {
 
     var currentTab by remember { mutableStateOf(NavTab.INBOX) }
     var selectedMail by remember { mutableStateOf<EmailMessage?>(null) }
+    var showAboutDeveloper by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
     var showSwitcherSheet by remember { mutableStateOf(false) }
     var showCloudSyncDialog by remember { mutableStateOf(false) }
@@ -123,6 +127,7 @@ fun NabiulMailApp() {
     var adminPassword by remember { mutableStateOf(storage.getAdminPassword()) }
     var adminTotalCount by remember { mutableIntStateOf(0) }
     var adminAddresses by remember { mutableStateOf<List<AdminAddressItem>>(emptyList()) }
+    var adminUsers by remember { mutableStateOf<List<AdminUserItem>>(emptyList()) }
     var isAdminLoading by remember { mutableStateOf(false) }
     var adminError by remember { mutableStateOf<String?>(null) }
     var adminViewingAddress by remember { mutableStateOf<String?>(null) }
@@ -244,15 +249,13 @@ fun NabiulMailApp() {
     }
 
     // Initial load
-    LaunchedEffect(Unit) {
+    LaunchedEffect(cloudUserToken) {
         api.fetchSettings().onSuccess { serverSettings = it }
         if (cloudUserToken.isNotBlank()) {
             syncCloudAddresses(cloudUserToken)
-        }
-        if (activeMailbox == null && cloudUserToken.isBlank()) {
-            createNextSequentialMailbox(serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
-        } else if (activeMailbox != null) {
-            refreshInbox()
+            if (activeMailbox != null) {
+                refreshInbox()
+            }
         }
     }
 
@@ -269,12 +272,45 @@ fun NabiulMailApp() {
         }
     }
 
-    BackHandler(enabled = selectedMail != null) {
-        selectedMail = null
+    BackHandler(enabled = selectedMail != null || showAboutDeveloper) {
+        if (selectedMail != null) selectedMail = null
+        else if (showAboutDeveloper) showAboutDeveloper = false
     }
 
     NabiulMailTheme(themeMode = themeMode) {
-        if (selectedMail != null) {
+        if (cloudUserToken.isBlank()) {
+            Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { pad ->
+                Box(
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(pad)
+                ) {
+                    AuthorizedLoginScreen(
+                        isBusy = isSyncingCloud,
+                        errorMessage = cloudAuthError,
+                        onSignIn = { email, pwd ->
+                            scope.launch {
+                                isSyncingCloud = true
+                                cloudAuthError = null
+                                api.loginUser(email, pwd)
+                                    .onSuccess { token ->
+                                        cloudUserEmail = email.trim()
+                                        cloudUserToken = token
+                                        storage.saveCloudUser(cloudUserEmail, token)
+                                    }
+                                    .onFailure { err ->
+                                        cloudAuthError = err.message ?: "Access denied"
+                                    }
+                                isSyncingCloud = false
+                            }
+                        }
+                    )
+                }
+            }
+        } else if (showAboutDeveloper) {
+            AboutDeveloperScreen(onBack = { showAboutDeveloper = false })
+        } else if (selectedMail != null) {
             MailDetailScreen(
                 mail = selectedMail!!,
                 onBack = { selectedMail = null },
@@ -414,6 +450,7 @@ fun NabiulMailApp() {
                             savedAdminPassword = adminPassword,
                             totalCount = adminTotalCount,
                             addresses = adminAddresses,
+                            users = adminUsers,
                             isLoading = isAdminLoading,
                             errorMessage = adminError,
                             onLoadAdmin = { pwd ->
@@ -430,7 +467,33 @@ fun NabiulMailApp() {
                                         .onFailure { err ->
                                             adminError = err.message ?: "Failed to authenticate"
                                         }
+                                    api.fetchAdminUsers(pwd)
+                                        .onSuccess { uList -> adminUsers = uList }
                                     isAdminLoading = false
+                                }
+                            },
+                            onCreateUser = { pwd, userEmail, userPass ->
+                                scope.launch {
+                                    isAdminLoading = true
+                                    api.adminCreateUser(pwd, userEmail, userPass)
+                                        .onSuccess {
+                                            showMessage("Access granted to $userEmail")
+                                            api.fetchAdminUsers(pwd).onSuccess { adminUsers = it }
+                                        }
+                                        .onFailure { err ->
+                                            showMessage("Failed: ${err.message}")
+                                        }
+                                    isAdminLoading = false
+                                }
+                            },
+                            onDeleteUser = { pwd, userId ->
+                                scope.launch {
+                                    api.adminDeleteUser(pwd, userId)
+                                        .onSuccess {
+                                            adminUsers = adminUsers.filterNot { it.id == userId }
+                                            showMessage("Access revoked for user #$userId")
+                                        }
+                                        .onFailure { showMessage("Failed: ${it.message}") }
                                 }
                             },
                             onOpenAdminInbox = { pwd, addr ->
@@ -479,7 +542,8 @@ fun NabiulMailApp() {
                             onChangeTheme = { mode ->
                                 themeMode = mode
                                 storage.setThemeMode(mode)
-                            }
+                            },
+                            onOpenAboutDeveloper = { showAboutDeveloper = true }
                         )
                     }
                 }

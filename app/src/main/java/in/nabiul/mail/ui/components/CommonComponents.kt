@@ -526,27 +526,15 @@ fun CloudSyncDialog(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                TextButton(
-                    onClick = { isRegisterMode = !isRegisterMode },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (isRegisterMode) "Already have an account? Sign In"
-                        else "New here? Create a Cloud Account"
-                    )
-                }
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    if (isRegisterMode) onRegister(email, password)
-                    else onLogin(email, password)
-                },
+                onClick = { onLogin(email, password) },
                 enabled = !isBusy && email.isNotBlank() && password.isNotBlank(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text(if (isBusy) "Syncing..." else if (isRegisterMode) "Create & Sync" else "Sign In & Restore")
+                Text(if (isBusy) "Signing In..." else "Sign In & Restore")
             }
         },
         dismissButton = {
@@ -555,4 +543,97 @@ fun CloudSyncDialog(
             }
         }
     )
+}
+
+@Composable
+fun AuthorizedLoginScreen(
+    isBusy: Boolean,
+    errorMessage: String?,
+    onSignIn: (email: String, password: String) -> Unit
+) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val gradient = Brush.linearGradient(listOf(IndigoPrimary, VioletSecondary, CyanAccent))
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(24.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(gradient)
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Nabiul Mail",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Authorized Access Only",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.9f)
+                    )
+                }
+            }
+
+            Text(
+                text = "Only users authorized by Nabiul Hasan can access this app. Sign in with your approved account.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Authorized Email / ID") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    text = errorMessage,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Button(
+                onClick = { onSignIn(email, password) },
+                enabled = !isBusy && email.isNotBlank() && password.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text(
+                    text = if (isBusy) "Verifying..." else "Sign In to Nabiul Mail",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
 }
