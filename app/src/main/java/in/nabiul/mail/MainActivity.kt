@@ -1,0 +1,403 @@
+package `in`.nabiul.mail
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import `in`.nabiul.mail.data.MailboxStorage
+import `in`.nabiul.mail.data.NabiulMailApi
+import `in`.nabiul.mail.model.AdminAddressItem
+import `in`.nabiul.mail.model.EmailMessage
+import `in`.nabiul.mail.model.MailboxAccount
+import `in`.nabiul.mail.model.ServerSettings
+import `in`.nabiul.mail.ui.components.CreateCustomEmailDialog
+import `in`.nabiul.mail.ui.components.MailboxSwitcherSheet
+import `in`.nabiul.mail.ui.screens.AdminScreen
+import `in`.nabiul.mail.ui.screens.InboxScreen
+import `in`.nabiul.mail.ui.screens.MailDetailScreen
+import `in`.nabiul.mail.ui.screens.MailboxesScreen
+import `in`.nabiul.mail.ui.screens.SettingsScreen
+import `in`.nabiul.mail.ui.theme.NabiulMailTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            NabiulMailApp()
+        }
+    }
+}
+
+private enum class NavTab(val label: String, val icon: ImageVector) {
+    INBOX("Inbox", Icons.Rounded.Inbox),
+    MAILBOXES("Mailboxes", Icons.Rounded.AlternateEmail),
+    ADMIN("Admin", Icons.Rounded.AdminPanelSettings),
+    SETTINGS("Settings", Icons.Rounded.Settings)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NabiulMailApp() {
+    val context = LocalContext.current
+    val storage = remember { MailboxStorage(context) }
+    var apiBaseUrl by remember { mutableStateOf(storage.getApiBaseUrl()) }
+    val api = remember { NabiulMailApi { apiBaseUrl } }
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var themeMode by remember { mutableStateOf(storage.getThemeMode()) }
+    var autoRefreshEnabled by remember { mutableStateOf(storage.isAutoRefreshEnabled()) }
+    var serverSettings by remember { mutableStateOf(ServerSettings()) }
+
+    var mailboxes by remember { mutableStateOf(storage.getMailboxes()) }
+    var activeMailbox by remember {
+        mutableStateOf(
+            storage.getActiveAddress()?.let { addr ->
+                storage.getMailboxes().firstOrNull { it.address == addr }
+            } ?: storage.getMailboxes().firstOrNull()
+        )
+    }
+
+    var emails by remember { mutableStateOf<List<EmailMessage>>(emptyList()) }
+    var isLoadingMails by remember { mutableStateOf(false) }
+    var isCreatingMail by remember { mutableStateOf(false) }
+    var secondsUntilRefresh by remember { mutableIntStateOf(10) }
+
+    var currentTab by remember { mutableStateOf(NavTab.INBOX) }
+    var selectedMail by remember { mutableStateOf<EmailMessage?>(null) }
+    var showCustomDialog by remember { mutableStateOf(false) }
+    var showSwitcherSheet by remember { mutableStateOf(false) }
+
+    // Admin state
+    var adminPassword by remember { mutableStateOf(storage.getAdminPassword()) }
+    var adminTotalCount by remember { mutableIntStateOf(0) }
+    var adminAddresses by remember { mutableStateOf<List<AdminAddressItem>>(emptyList()) }
+    var isAdminLoading by remember { mutableStateOf(false) }
+    var adminError by remember { mutableStateOf<String?>(null) }
+
+    fun showMessage(msg: String) {
+        scope.launch { snackbarHostState.showSnackbar(msg) }
+    }
+
+    fun copyToClipboard(label: String, text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        showMessage("$label copied: $text")
+    }
+
+    fun refreshInbox() {
+        val box = activeMailbox ?: return
+        scope.launch {
+            isLoadingMails = true
+            api.fetchMails(box.jwt)
+                .onSuccess { list ->
+                    emails = list
+                    secondsUntilRefresh = 10
+                }
+                .onFailure { err ->
+                    showMessage("Refresh failed: ${err.message}")
+                }
+            isLoadingMails = false
+        }
+    }
+
+    fun createMailbox(prefix: String, domain: String) {
+        scope.launch {
+            isCreatingMail = true
+            api.createAddress(prefix, domain)
+                .onSuccess { created ->
+                    val updated = listOf(created) + mailboxes.filterNot { it.address == created.address }
+                    mailboxes = updated
+                    storage.saveMailboxes(updated)
+                    activeMailbox = created
+                    storage.setActiveAddress(created.address)
+                    emails = emptyList()
+                    copyToClipboard("Nabiul Mail", created.address)
+                    refreshInbox()
+                }
+                .onFailure { err ->
+                    showMessage("Create failed: ${err.message}")
+                }
+            isCreatingMail = false
+        }
+    }
+
+    // Initial load
+    LaunchedEffect(Unit) {
+        api.fetchSettings().onSuccess { serverSettings = it }
+        if (activeMailbox == null) {
+            createMailbox("", serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
+        } else {
+            refreshInbox()
+        }
+    }
+
+    // Auto-refresh timer
+    LaunchedEffect(autoRefreshEnabled, activeMailbox?.address, currentTab) {
+        while (autoRefreshEnabled && activeMailbox != null && currentTab == NavTab.INBOX) {
+            delay(1000L)
+            if (secondsUntilRefresh <= 1) {
+                refreshInbox()
+                secondsUntilRefresh = 10
+            } else {
+                secondsUntilRefresh -= 1
+            }
+        }
+    }
+
+    BackHandler(enabled = selectedMail != null) {
+        selectedMail = null
+    }
+
+    NabiulMailTheme(themeMode = themeMode) {
+        if (selectedMail != null) {
+            MailDetailScreen(
+                mail = selectedMail!!,
+                onBack = { selectedMail = null },
+                onCopyOtp = { otp -> copyToClipboard("OTP", otp) },
+                onCopyBody = { body -> copyToClipboard("Email text", body) },
+                onDelete = { mail ->
+                    val box = activeMailbox ?: return@MailDetailScreen
+                    scope.launch {
+                        api.deleteMail(box.jwt, mail.id)
+                            .onSuccess {
+                                emails = emails.filterNot { it.id == mail.id }
+                                showMessage("Email deleted")
+                            }
+                            .onFailure { showMessage("Delete failed: ${it.message}") }
+                    }
+                }
+            )
+        } else {
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = "Nabiul Mail",
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background
+                        )
+                    )
+                },
+                bottomBar = {
+                    NavigationBar {
+                        NavTab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = currentTab == tab,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    if (tab == NavTab.INBOX && emails.isNotEmpty()) {
+                                        BadgedBox(badge = { Badge { Text("${emails.size}") } }) {
+                                            Icon(tab.icon, contentDescription = tab.label)
+                                        }
+                                    } else {
+                                        Icon(tab.icon, contentDescription = tab.label)
+                                    }
+                                },
+                                label = { Text(tab.label, fontWeight = FontWeight.SemiBold) }
+                            )
+                        }
+                    }
+                }
+            ) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
+                    when (currentTab) {
+                        NavTab.INBOX -> InboxScreen(
+                            activeMailbox = activeMailbox,
+                            savedCount = mailboxes.size,
+                            emails = emails,
+                            isLoading = isLoadingMails,
+                            isCreating = isCreatingMail,
+                            autoRefreshEnabled = autoRefreshEnabled,
+                            secondsUntilRefresh = secondsUntilRefresh,
+                            onRefresh = { refreshInbox() },
+                            onCopyAddress = { addr -> copyToClipboard("Email", addr) },
+                            onCopyOtp = { otp -> copyToClipboard("OTP", otp) },
+                            onQuickCreateRandom = {
+                                createMailbox("", serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
+                            },
+                            onOpenCustomCreate = { showCustomDialog = true },
+                            onOpenSwitcher = { showSwitcherSheet = true },
+                            onOpenMail = { mail -> selectedMail = mail },
+                            onDeleteMail = { mail ->
+                                val box = activeMailbox ?: return@InboxScreen
+                                scope.launch {
+                                    api.deleteMail(box.jwt, mail.id)
+                                        .onSuccess {
+                                            emails = emails.filterNot { it.id == mail.id }
+                                            showMessage("Email deleted")
+                                        }
+                                        .onFailure { showMessage("Delete failed: ${it.message}") }
+                                }
+                            }
+                        )
+
+                        NavTab.MAILBOXES -> MailboxesScreen(
+                            mailboxes = mailboxes,
+                            activeAddress = activeMailbox?.address,
+                            isCreating = isCreatingMail,
+                            onQuickCreateRandom = {
+                                createMailbox("", serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
+                            },
+                            onOpenCustomCreate = { showCustomDialog = true },
+                            onSelectMailbox = { account ->
+                                activeMailbox = account
+                                storage.setActiveAddress(account.address)
+                                currentTab = NavTab.INBOX
+                                refreshInbox()
+                            },
+                            onCopyText = { label, text -> copyToClipboard(label, text) },
+                            onDeleteMailbox = { account ->
+                                scope.launch {
+                                    api.deleteAddress(account.jwt)
+                                    val updated = mailboxes.filterNot { it.address == account.address }
+                                    mailboxes = updated
+                                    storage.saveMailboxes(updated)
+                                    if (activeMailbox?.address == account.address) {
+                                        activeMailbox = updated.firstOrNull()
+                                        storage.setActiveAddress(activeMailbox?.address)
+                                        emails = emptyList()
+                                        if (activeMailbox != null) refreshInbox()
+                                    }
+                                    showMessage("Removed ${account.address}")
+                                }
+                            }
+                        )
+
+                        NavTab.ADMIN -> AdminScreen(
+                            savedAdminPassword = adminPassword,
+                            totalCount = adminTotalCount,
+                            addresses = adminAddresses,
+                            isLoading = isAdminLoading,
+                            errorMessage = adminError,
+                            onLoadAdmin = { pwd ->
+                                adminPassword = pwd
+                                storage.setAdminPassword(pwd)
+                                scope.launch {
+                                    isAdminLoading = true
+                                    adminError = null
+                                    api.fetchAdminAddresses(pwd)
+                                        .onSuccess { (count, list) ->
+                                            adminTotalCount = count
+                                            adminAddresses = list
+                                        }
+                                        .onFailure { err ->
+                                            adminError = err.message ?: "Failed to authenticate"
+                                        }
+                                    isAdminLoading = false
+                                }
+                            },
+                            onDeleteAddress = { pwd, id ->
+                                scope.launch {
+                                    api.adminDeleteAddress(pwd, id)
+                                        .onSuccess {
+                                            adminAddresses = adminAddresses.filterNot { it.id == id }
+                                            adminTotalCount = (adminTotalCount - 1).coerceAtLeast(0)
+                                            showMessage("Deleted address #$id")
+                                        }
+                                        .onFailure { showMessage("Delete failed: ${it.message}") }
+                                }
+                            }
+                        )
+
+                        NavTab.SETTINGS -> SettingsScreen(
+                            apiBaseUrl = apiBaseUrl,
+                            autoRefreshEnabled = autoRefreshEnabled,
+                            themeMode = themeMode,
+                            serverSettings = serverSettings,
+                            onSaveApiUrl = { newUrl ->
+                                val cleaned = newUrl.trim().trimEnd('/')
+                                apiBaseUrl = cleaned
+                                storage.setApiBaseUrl(cleaned)
+                                showMessage("API URL updated")
+                                scope.launch { api.fetchSettings().onSuccess { serverSettings = it } }
+                            },
+                            onToggleAutoRefresh = { enabled ->
+                                autoRefreshEnabled = enabled
+                                storage.setAutoRefreshEnabled(enabled)
+                            },
+                            onChangeTheme = { mode ->
+                                themeMode = mode
+                                storage.setThemeMode(mode)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showCustomDialog) {
+            CreateCustomEmailDialog(
+                domains = serverSettings.domains,
+                onDismiss = { showCustomDialog = false },
+                onCreate = { prefix, domain ->
+                    showCustomDialog = false
+                    createMailbox(prefix, domain)
+                }
+            )
+        }
+
+        if (showSwitcherSheet) {
+            MailboxSwitcherSheet(
+                mailboxes = mailboxes,
+                activeAddress = activeMailbox?.address,
+                onSelect = { account ->
+                    activeMailbox = account
+                    storage.setActiveAddress(account.address)
+                    refreshInbox()
+                },
+                onCopy = { addr -> copyToClipboard("Email", addr) },
+                onDismiss = { showSwitcherSheet = false }
+            )
+        }
+    }
+}

@@ -1,0 +1,90 @@
+package `in`.nabiul.mail.data
+
+import android.content.Context
+import `in`.nabiul.mail.model.AppThemeMode
+import `in`.nabiul.mail.model.MailboxAccount
+import org.json.JSONArray
+import org.json.JSONObject
+
+class MailboxStorage(context: Context) {
+    private val prefs = context.getSharedPreferences("nabiul_mail_prefs", Context.MODE_PRIVATE)
+
+    companion object {
+        const val DEFAULT_API_BASE = "https://nabiul-temp-mail-api.nabiulwap.workers.dev"
+        const val WEB_APP_URL = "https://nabiul-mail.pages.dev"
+        private const val KEY_MAILBOXES = "mailboxes_json"
+        private const val KEY_ACTIVE_ADDRESS = "active_address"
+        private const val KEY_API_BASE = "api_base_url"
+        private const val KEY_AUTO_REFRESH = "auto_refresh"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_ADMIN_PASSWORD = "admin_password"
+    }
+
+    fun getMailboxes(): List<MailboxAccount> {
+        val raw = prefs.getString(KEY_MAILBOXES, "[]") ?: "[]"
+        val arr = JSONArray(raw)
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    MailboxAccount(
+                        address = o.getString("address"),
+                        jwt = o.getString("jwt"),
+                        addressId = o.optInt("addressId", 0),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
+    }
+
+    fun saveMailboxes(list: List<MailboxAccount>) {
+        val arr = JSONArray()
+        list.forEach { m ->
+            arr.put(
+                JSONObject().apply {
+                    put("address", m.address)
+                    put("jwt", m.jwt)
+                    put("addressId", m.addressId)
+                    put("createdAt", m.createdAt)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_MAILBOXES, arr.toString()).apply()
+    }
+
+    fun getActiveAddress(): String? = prefs.getString(KEY_ACTIVE_ADDRESS, null)
+
+    fun setActiveAddress(address: String?) {
+        prefs.edit().putString(KEY_ACTIVE_ADDRESS, address).apply()
+    }
+
+    fun getApiBaseUrl(): String =
+        prefs.getString(KEY_API_BASE, DEFAULT_API_BASE)?.takeIf { it.isNotBlank() } ?: DEFAULT_API_BASE
+
+    fun setApiBaseUrl(url: String) {
+        prefs.edit().putString(KEY_API_BASE, url.trim().trimEnd('/')).apply()
+    }
+
+    fun isAutoRefreshEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_REFRESH, true)
+
+    fun setAutoRefreshEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_REFRESH, enabled).apply()
+    }
+
+    fun getThemeMode(): AppThemeMode {
+        val name = prefs.getString(KEY_THEME_MODE, AppThemeMode.COLORFUL.name)
+        return runCatching { AppThemeMode.valueOf(name ?: AppThemeMode.COLORFUL.name) }
+            .getOrDefault(AppThemeMode.COLORFUL)
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+    }
+
+    fun getAdminPassword(): String = prefs.getString(KEY_ADMIN_PASSWORD, "") ?: ""
+
+    fun setAdminPassword(password: String) {
+        prefs.edit().putString(KEY_ADMIN_PASSWORD, password).apply()
+    }
+}
