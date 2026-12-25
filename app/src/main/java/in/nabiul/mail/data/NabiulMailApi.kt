@@ -5,6 +5,7 @@ import `in`.nabiul.mail.model.AdminUserItem
 import `in`.nabiul.mail.model.EmailMessage
 import `in`.nabiul.mail.model.EmailParser
 import `in`.nabiul.mail.model.MailboxAccount
+import `in`.nabiul.mail.model.SentMailItem
 import `in`.nabiul.mail.model.ServerSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -431,6 +432,82 @@ class NabiulMailApi(
             val req = Request.Builder()
                 .url("${baseUrl()}/admin/users/$userId")
                 .header("x-admin-auth", adminPassword)
+                .delete()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+            }
+        }
+    }
+
+    suspend fun sendMail(
+        jwt: String,
+        fromName: String,
+        toMail: String,
+        subject: String,
+        content: String,
+        isHtml: Boolean = false
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("from_name", fromName.trim())
+                put("to_mail", toMail.trim())
+                put("to_name", "")
+                put("subject", subject.trim())
+                put("content", content)
+                put("is_html", isHtml)
+            }
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/send_mail")
+                .header("Authorization", "Bearer $jwt")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
+            }
+        }
+    }
+
+    suspend fun fetchSentMails(
+        jwt: String,
+        limit: Int = 30
+    ): Result<List<SentMailItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/sendbox?limit=$limit&offset=0")
+                .header("Authorization", "Bearer $jwt")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
+                val arr = JSONObject(body).optJSONArray("results") ?: JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val rawJson = runCatching { JSONObject(o.optString("raw", "{}")) }.getOrNull()
+                        add(
+                            SentMailItem(
+                                id = o.optInt("id", i),
+                                address = o.optString("address", ""),
+                                toMail = rawJson?.optString("to_mail", "") ?: "",
+                                subject = rawJson?.optString("subject", "(No Subject)") ?: "(No Subject)",
+                                content = rawJson?.optString("content", "") ?: "",
+                                createdAt = o.optString("created_at", "")
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun deleteSentMail(jwt: String, id: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/sendbox/$id")
+                .header("Authorization", "Bearer $jwt")
                 .delete()
                 .build()
             client.newCall(req).execute().use { resp ->

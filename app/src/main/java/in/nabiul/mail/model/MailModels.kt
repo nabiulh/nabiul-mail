@@ -46,6 +46,15 @@ data class AdminUserItem(
     val createdAt: String
 )
 
+data class SentMailItem(
+    val id: Int,
+    val address: String,
+    val toMail: String,
+    val subject: String,
+    val content: String,
+    val createdAt: String
+)
+
 enum class AppThemeMode(val label: String) {
     COLORFUL("Colorful"),
     DARK("Dark"),

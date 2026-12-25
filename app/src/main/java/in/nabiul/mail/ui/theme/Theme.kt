@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import `in`.nabiul.mail.model.AppThemeMode
 
-val IndigoPrimary = Color(0xFF4F46E5)
+val IndigoPrimary = Color(0xFF1A73E8)
 val VioletSecondary = Color(0xFF7C3AED)
 val CyanAccent = Color(0xFF06B6D4)
 val EmeraldOtp = Color(0xFF10B981)
@@ -18,8 +18,8 @@ val AmberWarm = Color(0xFFF59E0B)
 private val ColorfulLightScheme = lightColorScheme(
     primary = IndigoPrimary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0E7FF),
-    onPrimaryContainer = Color(0xFF1E1B4B),
+    primaryContainer = Color(0xFFD3E3FD),
+    onPrimaryContainer = Color(0xFF041E49),
     secondary = VioletSecondary,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFEDE9FE),
@@ -28,12 +28,12 @@ private val ColorfulLightScheme = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFCFFAFE),
     onTertiaryContainer = Color(0xFF164E63),
-    background = Color(0xFFF6F7FF),
-    onBackground = Color(0xFF0F172A),
-    surface = Color.White,
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFEEF2FF),
-    onSurfaceVariant = Color(0xFF475569),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF1F1F1F),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF1F1F1F),
+    surfaceVariant = Color(0xFFF3F6FC),
+    onSurfaceVariant = Color(0xFF444746),
     error = RoseDanger,
     onError = Color.White
 )

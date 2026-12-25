@@ -62,6 +62,7 @@ fun InboxScreen(
     activeMailbox: MailboxAccount?,
     savedCount: Int,
     emails: List<EmailMessage>,
+    searchQuery: String,
     isLoading: Boolean,
     isCreating: Boolean,
     autoRefreshEnabled: Boolean,
@@ -75,8 +76,6 @@ fun InboxScreen(
     onOpenMail: (EmailMessage) -> Unit,
     onDeleteMail: (EmailMessage) -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-
     val filteredEmails = remember(emails, searchQuery) {
         if (searchQuery.isBlank()) emails
         else {
@@ -148,20 +147,6 @@ fun InboxScreen(
                             contentDescription = "Refresh Inbox"
                         )
                     }
-                }
-            }
-
-            if (emails.isNotEmpty()) {
-                item {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search sender, subject, or OTP...") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
 
