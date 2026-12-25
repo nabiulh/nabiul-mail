@@ -637,3 +637,85 @@ fun AuthorizedLoginScreen(
         }
     }
 }
+
+@Composable
+fun SectionLockGate(
+    sectionName: String,
+    expectedPassword: String,
+    onUnlocked: () -> Unit
+) {
+    var input by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(24.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = IndigoPrimary.copy(alpha = 0.14f)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Key,
+                    contentDescription = null,
+                    tint = IndigoPrimary,
+                    modifier = Modifier
+                        .padding(18.dp)
+                        .size(34.dp)
+                )
+            }
+            Text(
+                text = "$sectionName Locked",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Enter the security password to access $sectionName.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = input,
+                onValueChange = {
+                    input = it
+                    errorText = null
+                },
+                label = { Text("Password") },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (!errorText.isNullOrBlank()) {
+                Text(
+                    text = errorText!!,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Button(
+                onClick = {
+                    if (input == expectedPassword) {
+                        onUnlocked()
+                    } else {
+                        errorText = "Incorrect password"
+                    }
+                },
+                enabled = input.isNotBlank(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Text("Unlock $sectionName", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}

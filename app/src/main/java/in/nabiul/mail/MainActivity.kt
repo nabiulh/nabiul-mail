@@ -110,6 +110,7 @@ import `in`.nabiul.mail.ui.components.CloudSyncDialog
 import `in`.nabiul.mail.ui.components.CreateCustomEmailDialog
 import `in`.nabiul.mail.ui.components.MailboxSwitcherSheet
 import `in`.nabiul.mail.ui.components.OtpPillButton
+import `in`.nabiul.mail.ui.components.SectionLockGate
 import `in`.nabiul.mail.ui.screens.AboutDeveloperScreen
 import `in`.nabiul.mail.ui.screens.AdminScreen
 import `in`.nabiul.mail.ui.screens.ComposeScreen
@@ -226,6 +227,7 @@ fun NabiulMailApp(
     var photoTargetAddress by remember { mutableStateOf<String?>(null) }
     var photoRefreshTick by remember { mutableIntStateOf(0) }
     var showAboutDeveloper by remember { mutableStateOf(false) }
+    var isAdminSettingsUnlocked by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
     var showSwitcherSheet by remember { mutableStateOf(false) }
     var showCloudSyncDialog by remember { mutableStateOf(false) }
@@ -1098,7 +1100,18 @@ fun NabiulMailApp(
                                 }
                             )
 
-                            NavTab.ADMIN -> AdminScreen(
+                            NavTab.ADMIN -> if (!isAdminSettingsUnlocked) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    SectionLockGate(
+                                        sectionName = "Admin Mode",
+                                        expectedPassword = "9734322338",
+                                        onUnlocked = { isAdminSettingsUnlocked = true }
+                                    )
+                                }
+                            } else AdminScreen(
                                 savedAdminPassword = adminPassword,
                                 totalCount = adminTotalCount,
                                 addresses = adminAddresses,
@@ -1181,7 +1194,18 @@ fun NabiulMailApp(
                                 }
                             )
 
-                            NavTab.SETTINGS -> SettingsScreen(
+                            NavTab.SETTINGS -> if (!isAdminSettingsUnlocked) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    SectionLockGate(
+                                        sectionName = "Settings",
+                                        expectedPassword = "9734322338",
+                                        onUnlocked = { isAdminSettingsUnlocked = true }
+                                    )
+                                }
+                            } else SettingsScreen(
                                 apiBaseUrl = apiBaseUrl,
                                 autoRefreshEnabled = autoRefreshEnabled,
                                 themeMode = themeMode,
