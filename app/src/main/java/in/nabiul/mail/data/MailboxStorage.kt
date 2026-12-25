@@ -18,6 +18,8 @@ class MailboxStorage(context: Context) {
         private const val KEY_AUTO_REFRESH = "auto_refresh"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ADMIN_PASSWORD = "admin_password"
+        private const val KEY_USER_EMAIL = "cloud_user_email"
+        private const val KEY_USER_TOKEN = "cloud_user_token"
     }
 
     fun getMailboxes(): List<MailboxAccount> {
@@ -86,5 +88,23 @@ class MailboxStorage(context: Context) {
 
     fun setAdminPassword(password: String) {
         prefs.edit().putString(KEY_ADMIN_PASSWORD, password).apply()
+    }
+
+    fun getUserEmail(): String = prefs.getString(KEY_USER_EMAIL, "") ?: ""
+
+    fun getUserToken(): String = prefs.getString(KEY_USER_TOKEN, "") ?: ""
+
+    fun saveCloudUser(email: String, token: String) {
+        prefs.edit()
+            .putString(KEY_USER_EMAIL, email)
+            .putString(KEY_USER_TOKEN, token)
+            .apply()
+    }
+
+    fun clearCloudUser() {
+        prefs.edit()
+            .remove(KEY_USER_EMAIL)
+            .remove(KEY_USER_TOKEN)
+            .apply()
     }
 }

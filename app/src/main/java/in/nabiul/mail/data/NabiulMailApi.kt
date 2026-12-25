@@ -52,18 +52,21 @@ class NabiulMailApi(
 
     suspend fun createAddress(
         prefixName: String,
-        domain: String
+        domain: String,
+        userToken: String? = null
     ): Result<MailboxAccount> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject().apply {
                 put("name", prefixName.trim())
                 put("domain", domain.trim())
             }
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url("${baseUrl()}/api/new_address")
                 .post(payload.toString().toRequestBody(jsonMediaType))
-                .build()
-            client.newCall(req).execute().use { resp ->
+            if (!userToken.isNullOrBlank()) {
+                reqBuilder.header("x-user-token", userToken)
+            }
+            client.newCall(reqBuilder.build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
                 val json = JSONObject(body)
@@ -185,6 +188,133 @@ class NabiulMailApi(
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
+            }
+        }
+    }
+
+    suspend fun registerUser(email: String, password: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("email", email.trim())
+                put("password", password)
+            }
+            val req = Request.Builder()
+                .url("${baseUrl()}/user_api/register")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
+            }
+        }
+    }
+
+    suspend fun loginUser(email: String, password: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("email", email.trim())
+                put("password", password)
+            }
+            val req = Request.Builder()
+                .url("${baseUrl()}/user_api/login")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
+                JSONObject(body).getString("jwt")
+            }
+        }
+    }
+
+    suspend fun bindAddress(addressJwt: String, userToken: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/user_api/bind_address")
+                .header("Authorization", "Bearer $addressJwt")
+                .header("x-user-token", userToken)
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    if (!body.contains("already", ignoreCase = true)) {
+                        error("HTTP ${resp.code}: $body")
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun fetchBoundAddresses(userToken: String): Result<List<MailboxAccount>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/user_api/bind_address?limit=100&offset=0")
+                .header("x-user-token", userToken)
+                .get()
+                .build()
+            val rawItems = client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
+                val arr = JSONObject(body).optJSONArray("results") ?: JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(o.getInt("id") to o.getString("name"))
+                    }
+                }
+            }
+            buildList {
+                for ((id, name) in rawItems) {
+                    val jwtReq = Request.Builder()
+                        .url("${baseUrl()}/user_api/bind_address_jwt/$id")
+                        .header("x-user-token", userToken)
+                        .get()
+                        .build()
+                    val jwt = client.newCall(jwtReq).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) "" else JSONObject(body).optString("jwt", "")
+                    }
+                    if (jwt.isNotBlank()) {
+                        add(MailboxAccount(address = name, jwt = jwt, addressId = id))
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun fetchAdminMails(
+        adminPassword: String,
+        address: String,
+        limit: Int = 30
+    ): Result<List<EmailMessage>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("${baseUrl()}/admin/mails?address=${java.net.URLEncoder.encode(address, "UTF-8")}&limit=$limit&offset=0")
+                .header("x-admin-auth", adminPassword)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}: $body")
+                val arr = JSONObject(body).optJSONArray("results") ?: JSONArray()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.getJSONObject(i)
+                        add(
+                            EmailParser.parseRawEmail(
+                                id = item.optInt("id", i),
+                                source = item.optString("source", "Unknown Sender"),
+                                address = item.optString("address", address),
+                                raw = item.optString("raw", ""),
+                                createdAt = item.optString("created_at", ""),
+                                explicitSubject = item.optString("subject", "").takeIf { it.isNotBlank() },
+                                explicitText = item.optString("text", "").takeIf { it.isNotBlank() },
+                                explicitHtml = item.optString("html", "").takeIf { it.isNotBlank() }
+                            )
+                        )
+                    }
+                }
             }
         }
     }

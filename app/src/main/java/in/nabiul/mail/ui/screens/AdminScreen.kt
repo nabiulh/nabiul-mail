@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,6 +53,7 @@ fun AdminScreen(
     isLoading: Boolean,
     errorMessage: String?,
     onLoadAdmin: (password: String) -> Unit,
+    onOpenAdminInbox: (password: String, address: String) -> Unit,
     onDeleteAddress: (password: String, id: Int) -> Unit
 ) {
     var passwordInput by remember(savedAdminPassword) { mutableStateOf(savedAdminPassword) }
@@ -165,6 +167,13 @@ fun AdminScreen(
                             text = "Mails: ${item.mailCount} • ${item.createdAt}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { onOpenAdminInbox(passwordInput, item.name) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Inbox,
+                            contentDescription = "Open Inbox",
+                            tint = IndigoPrimary
                         )
                     }
                     IconButton(onClick = { onDeleteAddress(passwordInput, item.id) }) {

@@ -19,9 +19,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,9 +50,14 @@ import `in`.nabiul.mail.ui.theme.RoseDanger
 fun MailboxesScreen(
     mailboxes: List<MailboxAccount>,
     activeAddress: String?,
+    cloudUserEmail: String,
     isCreating: Boolean,
+    isSyncing: Boolean,
     onQuickCreateRandom: () -> Unit,
     onOpenCustomCreate: () -> Unit,
+    onOpenCloudSync: () -> Unit,
+    onSyncNow: () -> Unit,
+    onSignOutCloud: () -> Unit,
     onSelectMailbox: (MailboxAccount) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     onDeleteMailbox: (MailboxAccount) -> Unit
@@ -60,9 +68,78 @@ fun MailboxesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (cloudUserEmail.isNotBlank()) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = IndigoPrimary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (cloudUserEmail.isNotBlank()) "Cloud Backup Active" else "Cloud Backup & Restore",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (cloudUserEmail.isNotBlank()) {
+                                    "Synced as $cloudUserEmail • Safe across phone resets"
+                                } else {
+                                    "Sign in to keep your @nabiul.in addresses forever even if you clear data or format your phone."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (cloudUserEmail.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onSyncNow,
+                                enabled = !isSyncing,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isSyncing) "Syncing..." else "Sync Now")
+                            }
+                            FilledTonalButton(
+                                onClick = onSignOutCloud,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Sign Out")
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = onOpenCloudSync,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Enable Cloud Backup / Restore", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
             Column {
                 Text(
-                    text = "Nabiul Mailboxes",
+                    text = "Nabiul Mailboxes (${mailboxes.size})",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )

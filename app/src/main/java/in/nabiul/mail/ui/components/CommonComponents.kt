@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Key
@@ -469,4 +470,94 @@ fun MailboxSwitcherSheet(
             }
         }
     }
+}
+
+@Composable
+fun CloudSyncDialog(
+    isBusy: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onLogin: (email: String, password: String) -> Unit,
+    onRegister: (email: String, password: String) -> Unit
+) {
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.CloudDone,
+                contentDescription = null,
+                tint = IndigoPrimary,
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                text = if (isRegisterMode) "Create Cloud Backup Account" else "Cloud Sync & Restore",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Keep all your @nabiul.in addresses & emails forever—restore them anytime even after clearing data or formatting your phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Account Email (e.g. you@gmail.com)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                TextButton(
+                    onClick = { isRegisterMode = !isRegisterMode },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (isRegisterMode) "Already have an account? Sign In"
+                        else "New here? Create a Cloud Account"
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (isRegisterMode) onRegister(email, password)
+                    else onLogin(email, password)
+                },
+                enabled = !isBusy && email.isNotBlank() && password.isNotBlank(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(if (isBusy) "Syncing..." else if (isRegisterMode) "Create & Sync" else "Sign In & Restore")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }

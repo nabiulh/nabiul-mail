@@ -47,8 +47,10 @@ import `in`.nabiul.mail.model.AdminAddressItem
 import `in`.nabiul.mail.model.EmailMessage
 import `in`.nabiul.mail.model.MailboxAccount
 import `in`.nabiul.mail.model.ServerSettings
+import `in`.nabiul.mail.ui.components.CloudSyncDialog
 import `in`.nabiul.mail.ui.components.CreateCustomEmailDialog
 import `in`.nabiul.mail.ui.components.MailboxSwitcherSheet
+import `in`.nabiul.mail.ui.components.OtpPillButton
 import `in`.nabiul.mail.ui.screens.AdminScreen
 import `in`.nabiul.mail.ui.screens.InboxScreen
 import `in`.nabiul.mail.ui.screens.MailDetailScreen
@@ -107,6 +109,13 @@ fun NabiulMailApp() {
     var selectedMail by remember { mutableStateOf<EmailMessage?>(null) }
     var showCustomDialog by remember { mutableStateOf(false) }
     var showSwitcherSheet by remember { mutableStateOf(false) }
+    var showCloudSyncDialog by remember { mutableStateOf(false) }
+
+    // Cloud sync state
+    var cloudUserEmail by remember { mutableStateOf(storage.getUserEmail()) }
+    var cloudUserToken by remember { mutableStateOf(storage.getUserToken()) }
+    var isSyncingCloud by remember { mutableStateOf(false) }
+    var cloudAuthError by remember { mutableStateOf<String?>(null) }
 
     // Admin state
     var adminPassword by remember { mutableStateOf(storage.getAdminPassword()) }
@@ -114,6 +123,8 @@ fun NabiulMailApp() {
     var adminAddresses by remember { mutableStateOf<List<AdminAddressItem>>(emptyList()) }
     var isAdminLoading by remember { mutableStateOf(false) }
     var adminError by remember { mutableStateOf<String?>(null) }
+    var adminViewingAddress by remember { mutableStateOf<String?>(null) }
+    var adminViewingMails by remember { mutableStateOf<List<EmailMessage>>(emptyList()) }
 
     fun showMessage(msg: String) {
         scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -141,10 +152,38 @@ fun NabiulMailApp() {
         }
     }
 
+    fun syncCloudAddresses(token: String) {
+        if (token.isBlank()) return
+        scope.launch {
+            isSyncingCloud = true
+            // Bind any local-only mailboxes first so nothing is lost
+            mailboxes.forEach { box ->
+                api.bindAddress(box.jwt, token)
+            }
+            api.fetchBoundAddresses(token)
+                .onSuccess { remoteList ->
+                    val merged = (remoteList + mailboxes)
+                        .distinctBy { it.address }
+                    mailboxes = merged
+                    storage.saveMailboxes(merged)
+                    if (activeMailbox == null && merged.isNotEmpty()) {
+                        activeMailbox = merged.first()
+                        storage.setActiveAddress(activeMailbox?.address)
+                        refreshInbox()
+                    }
+                    showMessage("Cloud synced: ${merged.size} addresses")
+                }
+                .onFailure { err ->
+                    showMessage("Sync failed: ${err.message}")
+                }
+            isSyncingCloud = false
+        }
+    }
+
     fun createMailbox(prefix: String, domain: String) {
         scope.launch {
             isCreatingMail = true
-            api.createAddress(prefix, domain)
+            api.createAddress(prefix, domain, cloudUserToken.ifBlank { null })
                 .onSuccess { created ->
                     val updated = listOf(created) + mailboxes.filterNot { it.address == created.address }
                     mailboxes = updated
@@ -165,9 +204,12 @@ fun NabiulMailApp() {
     // Initial load
     LaunchedEffect(Unit) {
         api.fetchSettings().onSuccess { serverSettings = it }
-        if (activeMailbox == null) {
+        if (cloudUserToken.isNotBlank()) {
+            syncCloudAddresses(cloudUserToken)
+        }
+        if (activeMailbox == null && cloudUserToken.isBlank()) {
             createMailbox("", serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
-        } else {
+        } else if (activeMailbox != null) {
             refreshInbox()
         }
     }
@@ -284,11 +326,24 @@ fun NabiulMailApp() {
                         NavTab.MAILBOXES -> MailboxesScreen(
                             mailboxes = mailboxes,
                             activeAddress = activeMailbox?.address,
+                            cloudUserEmail = cloudUserEmail,
                             isCreating = isCreatingMail,
+                            isSyncing = isSyncingCloud,
                             onQuickCreateRandom = {
                                 createMailbox("", serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
                             },
                             onOpenCustomCreate = { showCustomDialog = true },
+                            onOpenCloudSync = {
+                                cloudAuthError = null
+                                showCloudSyncDialog = true
+                            },
+                            onSyncNow = { syncCloudAddresses(cloudUserToken) },
+                            onSignOutCloud = {
+                                storage.clearCloudUser()
+                                cloudUserEmail = ""
+                                cloudUserToken = ""
+                                showMessage("Signed out of Cloud Backup")
+                            },
                             onSelectMailbox = { account ->
                                 activeMailbox = account
                                 storage.setActiveAddress(account.address)
@@ -332,6 +387,20 @@ fun NabiulMailApp() {
                                         }
                                         .onFailure { err ->
                                             adminError = err.message ?: "Failed to authenticate"
+                                        }
+                                    isAdminLoading = false
+                                }
+                            },
+                            onOpenAdminInbox = { pwd, addr ->
+                                scope.launch {
+                                    isAdminLoading = true
+                                    api.fetchAdminMails(pwd, addr)
+                                        .onSuccess { list ->
+                                            adminViewingAddress = addr
+                                            adminViewingMails = list
+                                        }
+                                        .onFailure { err ->
+                                            showMessage("Failed to load inbox: ${err.message}")
                                         }
                                     isAdminLoading = false
                                 }
@@ -397,6 +466,111 @@ fun NabiulMailApp() {
                 },
                 onCopy = { addr -> copyToClipboard("Email", addr) },
                 onDismiss = { showSwitcherSheet = false }
+            )
+        }
+
+        if (showCloudSyncDialog) {
+            CloudSyncDialog(
+                isBusy = isSyncingCloud,
+                errorMessage = cloudAuthError,
+                onDismiss = { showCloudSyncDialog = false },
+                onLogin = { email, pwd ->
+                    scope.launch {
+                        isSyncingCloud = true
+                        cloudAuthError = null
+                        api.loginUser(email, pwd)
+                            .onSuccess { token ->
+                                cloudUserEmail = email.trim()
+                                cloudUserToken = token
+                                storage.saveCloudUser(cloudUserEmail, token)
+                                showCloudSyncDialog = false
+                                syncCloudAddresses(token)
+                            }
+                            .onFailure { err ->
+                                cloudAuthError = err.message ?: "Login failed"
+                            }
+                        isSyncingCloud = false
+                    }
+                },
+                onRegister = { email, pwd ->
+                    scope.launch {
+                        isSyncingCloud = true
+                        cloudAuthError = null
+                        api.registerUser(email, pwd)
+                            .onSuccess {
+                                api.loginUser(email, pwd)
+                                    .onSuccess { token ->
+                                        cloudUserEmail = email.trim()
+                                        cloudUserToken = token
+                                        storage.saveCloudUser(cloudUserEmail, token)
+                                        showCloudSyncDialog = false
+                                        syncCloudAddresses(token)
+                                    }
+                                    .onFailure { err ->
+                                        cloudAuthError = err.message ?: "Login after register failed"
+                                    }
+                            }
+                            .onFailure { err ->
+                                cloudAuthError = err.message ?: "Registration failed"
+                            }
+                        isSyncingCloud = false
+                    }
+                }
+            )
+        }
+
+        if (adminViewingAddress != null) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { adminViewingAddress = null },
+                title = {
+                    Text(
+                        text = adminViewingAddress ?: "",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    if (adminViewingMails.isEmpty()) {
+                        Text("No emails in this inbox yet.")
+                    } else {
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(adminViewingMails.size) { idx ->
+                                val m = adminViewingMails[idx]
+                                androidx.compose.material3.Card(
+                                    onClick = {
+                                        adminViewingAddress = null
+                                        selectedMail = m
+                                    }
+                                ) {
+                                    androidx.compose.foundation.layout.Column(
+                                        modifier = Modifier.padding(12.dp)
+                                    ) {
+                                        Text(m.subject, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "From: ${m.source}",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        if (m.otpCodes.isNotEmpty()) {
+                                            OtpPillButton(
+                                                otpCode = m.otpCodes.first(),
+                                                onCopyOtp = { otp -> copyToClipboard("OTP", otp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { adminViewingAddress = null }
+                    ) {
+                        Text("Close")
+                    }
+                }
             )
         }
     }
