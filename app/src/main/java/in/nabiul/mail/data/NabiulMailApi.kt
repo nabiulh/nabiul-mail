@@ -32,18 +32,26 @@ class NabiulMailApi(
 
     private val resilientDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
-            return try {
-                Dns.SYSTEM.lookup(hostname)
-            } catch (e: UnknownHostException) {
-                val resolved = resolveViaDoh(hostname)
-                if (resolved.isNotEmpty()) resolved else throw e
+            val sysResult = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrNull()
+            if (!sysResult.isNullOrEmpty()) return sysResult
+
+            val dohResult = resolveViaDoh(hostname)
+            if (dohResult.isNotEmpty()) return dohResult
+
+            if (hostname.equals("api.nabiul.in", ignoreCase = true)) {
+                return listOf(
+                    InetAddress.getByAddress(hostname, byteArrayOf(104, 21, 1, 65)),
+                    InetAddress.getByAddress(hostname, byteArrayOf(172.toByte(), 67, 128.toByte(), 188.toByte()))
+                )
             }
+            throw UnknownHostException("Unable to resolve host \"$hostname\"")
         }
 
         private fun resolveViaDoh(hostname: String): List<InetAddress> {
             val urls = listOf(
                 "https://1.1.1.1/dns-query?name=$hostname&type=A",
-                "https://8.8.8.8/resolve?name=$hostname&type=A"
+                "https://1.0.0.1/dns-query?name=$hostname&type=A",
+                "https://dns.google/resolve?name=$hostname&type=A"
             )
             for (u in urls) {
                 runCatching {
@@ -60,7 +68,8 @@ class NabiulMailApi(
                             for (i in 0 until ans.length()) {
                                 val obj = ans.getJSONObject(i)
                                 if (obj.optInt("type") == 1) {
-                                    add(InetAddress.getByName(obj.getString("data")))
+                                    val ipBytes = InetAddress.getByName(obj.getString("data")).address
+                                    add(InetAddress.getByAddress(hostname, ipBytes))
                                 }
                             }
                         }
