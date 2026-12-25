@@ -7,18 +7,69 @@ import `in`.nabiul.mail.model.MailboxAccount
 import `in`.nabiul.mail.model.ServerSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 class NabiulMailApi(
     private val baseUrlProvider: () -> String
 ) {
+    private val dohBootstrapClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .build()
+
+    private val resilientDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            return try {
+                Dns.SYSTEM.lookup(hostname)
+            } catch (e: UnknownHostException) {
+                val resolved = resolveViaDoh(hostname)
+                if (resolved.isNotEmpty()) resolved else throw e
+            }
+        }
+
+        private fun resolveViaDoh(hostname: String): List<InetAddress> {
+            val urls = listOf(
+                "https://1.1.1.1/dns-query?name=$hostname&type=A",
+                "https://8.8.8.8/resolve?name=$hostname&type=A"
+            )
+            for (u in urls) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url(u)
+                        .header("Accept", "application/dns-json")
+                        .get()
+                        .build()
+                    dohBootstrapClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val ans = json.optJSONArray("Answer") ?: return@use
+                        val addrs = buildList {
+                            for (i in 0 until ans.length()) {
+                                val obj = ans.getJSONObject(i)
+                                if (obj.optInt("type") == 1) {
+                                    add(InetAddress.getByName(obj.getString("data")))
+                                }
+                            }
+                        }
+                        if (addrs.isNotEmpty()) return addrs
+                    }
+                }
+            }
+            return emptyList()
+        }
+    }
+
     private val client = OkHttpClient.Builder()
+        .dns(resilientDns)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()

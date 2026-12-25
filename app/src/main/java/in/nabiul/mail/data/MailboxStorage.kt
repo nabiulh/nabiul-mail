@@ -10,8 +10,9 @@ class MailboxStorage(context: Context) {
     private val prefs = context.getSharedPreferences("nabiul_mail_prefs", Context.MODE_PRIVATE)
 
     companion object {
-        const val DEFAULT_API_BASE = "https://nabiul-temp-mail-api.nabiulwap.workers.dev"
-        const val WEB_APP_URL = "https://nabiul-mail.pages.dev"
+        const val DEFAULT_API_BASE = "https://api.nabiul.in"
+        const val LEGACY_WORKERS_API = "https://nabiul-temp-mail-api.nabiulwap.workers.dev"
+        const val WEB_APP_URL = "https://mail.nabiul.in"
         private const val KEY_MAILBOXES = "mailboxes_json"
         private const val KEY_ACTIVE_ADDRESS = "active_address"
         private const val KEY_API_BASE = "api_base_url"
@@ -62,8 +63,16 @@ class MailboxStorage(context: Context) {
         prefs.edit().putString(KEY_ACTIVE_ADDRESS, address).apply()
     }
 
-    fun getApiBaseUrl(): String =
-        prefs.getString(KEY_API_BASE, DEFAULT_API_BASE)?.takeIf { it.isNotBlank() } ?: DEFAULT_API_BASE
+    fun getApiBaseUrl(): String {
+        val saved = prefs.getString(KEY_API_BASE, DEFAULT_API_BASE)?.trim()?.trimEnd('/')
+        if (saved.isNullOrBlank() || saved == LEGACY_WORKERS_API) {
+            if (saved == LEGACY_WORKERS_API) {
+                setApiBaseUrl(DEFAULT_API_BASE)
+            }
+            return DEFAULT_API_BASE
+        }
+        return saved
+    }
 
     fun setApiBaseUrl(url: String) {
         prefs.edit().putString(KEY_API_BASE, url.trim().trimEnd('/')).apply()

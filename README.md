@@ -12,8 +12,8 @@
 - **Themes:** Colorful, Light, and Dark Material 3 themes.
 
 ## Backend & Web App
-- **Backend API:** `https://nabiul-temp-mail-api.nabiulwap.workers.dev`
-- **Web App:** `https://nabiul-mail.pages.dev` (and `https://mail.nabiul.in`)
+- **Backend API:** `https://api.nabiul.in`
+- **Web App:** `https://mail.nabiul.in` (and `https://nabiul-mail.pages.dev`)
 
 ## Build APK
 Every push to `main` automatically builds `app-debug.apk` via GitHub Actions (`.github/workflows/android-build.yml`). You can download the ready-to-install APK from the **Actions** tab.
