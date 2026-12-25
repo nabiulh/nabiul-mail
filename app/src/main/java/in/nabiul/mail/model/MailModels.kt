@@ -46,12 +46,26 @@ data class AdminUserItem(
     val createdAt: String
 )
 
+data class EmailAttachment(
+    val filename: String,
+    val base64Content: String,
+    val sizeBytes: Long
+)
+
+data class SentAttachmentMeta(
+    val filename: String,
+    val sizeBytes: Long
+)
+
 data class SentMailItem(
     val id: Int,
     val address: String,
+    val fromName: String = "",
     val toMail: String,
     val subject: String,
     val content: String,
+    val isHtml: Boolean = false,
+    val attachments: List<SentAttachmentMeta> = emptyList(),
     val createdAt: String
 )
 

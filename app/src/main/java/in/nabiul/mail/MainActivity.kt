@@ -103,6 +103,7 @@ import `in`.nabiul.mail.ui.screens.ComposeScreen
 import `in`.nabiul.mail.ui.screens.InboxScreen
 import `in`.nabiul.mail.ui.screens.MailDetailScreen
 import `in`.nabiul.mail.ui.screens.MailboxesScreen
+import `in`.nabiul.mail.ui.screens.SentDetailScreen
 import `in`.nabiul.mail.ui.screens.SentScreen
 import `in`.nabiul.mail.ui.screens.SettingsScreen
 import `in`.nabiul.mail.ui.theme.CyanAccent
@@ -166,6 +167,7 @@ fun NabiulMailApp() {
 
     var currentTab by remember { mutableStateOf(NavTab.INBOX) }
     var selectedMail by remember { mutableStateOf<EmailMessage?>(null) }
+    var selectedSentMail by remember { mutableStateOf<SentMailItem?>(null) }
     var showComposeScreen by remember { mutableStateOf(false) }
     var showAboutDeveloper by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
@@ -338,11 +340,12 @@ fun NabiulMailApp() {
         }
     }
 
-    BackHandler(enabled = drawerState.isOpen || selectedMail != null || showAboutDeveloper || showComposeScreen) {
+    BackHandler(enabled = drawerState.isOpen || selectedMail != null || selectedSentMail != null || showAboutDeveloper || showComposeScreen) {
         when {
             drawerState.isOpen -> scope.launch { drawerState.close() }
             showComposeScreen -> showComposeScreen = false
             selectedMail != null -> selectedMail = null
+            selectedSentMail != null -> selectedSentMail = null
             showAboutDeveloper -> showAboutDeveloper = false
         }
     }
@@ -389,11 +392,11 @@ fun NabiulMailApp() {
                 fromAddress = activeMailbox?.address ?: "nabiul.in",
                 isSending = isSendingMail,
                 onBack = { showComposeScreen = false },
-                onSend = { fromName, toMail, subj, body ->
+                onSend = { fromName, toMail, subj, body, attachments ->
                     val box = activeMailbox ?: return@ComposeScreen
                     scope.launch {
                         isSendingMail = true
-                        api.sendMail(box.jwt, fromName, toMail, subj, body)
+                        api.sendMail(box.jwt, fromName, toMail, subj, body, attachments)
                             .onSuccess {
                                 showComposeScreen = false
                                 showMessage("Email sent to $toMail!")
@@ -403,6 +406,22 @@ fun NabiulMailApp() {
                                 showMessage("Send failed: ${err.message}")
                             }
                         isSendingMail = false
+                    }
+                }
+            )
+        } else if (selectedSentMail != null) {
+            SentDetailScreen(
+                item = selectedSentMail!!,
+                onBack = { selectedSentMail = null },
+                onDelete = { item ->
+                    val box = activeMailbox ?: return@SentDetailScreen
+                    scope.launch {
+                        api.deleteSentMail(box.jwt, item.id)
+                            .onSuccess {
+                                sentMails = sentMails.filterNot { it.id == item.id }
+                                showMessage("Deleted sent email")
+                            }
+                            .onFailure { showMessage("Delete failed: ${it.message}") }
                     }
                 }
             )
@@ -749,8 +768,10 @@ fun NabiulMailApp() {
                             NavTab.SENT -> SentScreen(
                                 activeAddress = activeMailbox?.address,
                                 sentMails = sentMails,
+                                searchQuery = searchQuery,
                                 isLoading = isLoadingSent,
                                 onRefresh = { refreshSent() },
+                                onOpenSentMail = { item -> selectedSentMail = item },
                                 onDeleteSent = { item ->
                                     val box = activeMailbox ?: return@SentScreen
                                     scope.launch {
@@ -760,6 +781,16 @@ fun NabiulMailApp() {
                                                 showMessage("Deleted sent email")
                                             }
                                             .onFailure { showMessage("Delete failed: ${it.message}") }
+                                    }
+                                },
+                                onClearAllSent = {
+                                    val box = activeMailbox ?: return@SentScreen
+                                    scope.launch {
+                                        sentMails.forEach { item ->
+                                            api.deleteSentMail(box.jwt, item.id)
+                                        }
+                                        sentMails = emptyList()
+                                        showMessage("Cleared all sent emails")
                                     }
                                 }
                             )

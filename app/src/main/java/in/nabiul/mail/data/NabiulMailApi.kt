@@ -2,9 +2,11 @@ package `in`.nabiul.mail.data
 
 import `in`.nabiul.mail.model.AdminAddressItem
 import `in`.nabiul.mail.model.AdminUserItem
+import `in`.nabiul.mail.model.EmailAttachment
 import `in`.nabiul.mail.model.EmailMessage
 import `in`.nabiul.mail.model.EmailParser
 import `in`.nabiul.mail.model.MailboxAccount
+import `in`.nabiul.mail.model.SentAttachmentMeta
 import `in`.nabiul.mail.model.SentMailItem
 import `in`.nabiul.mail.model.ServerSettings
 import kotlinx.coroutines.Dispatchers
@@ -446,16 +448,46 @@ class NabiulMailApi(
         toMail: String,
         subject: String,
         content: String,
-        isHtml: Boolean = false
+        attachments: List<EmailAttachment> = emptyList()
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val escapedHtml = content
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\n", "<br/>")
+            val htmlBody = """
+                <!DOCTYPE html>
+                <html>
+                <head><meta charset="utf-8"/></head>
+                <body style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1f2937;line-height:1.6;font-size:15px;">
+                  <div>$escapedHtml</div>
+                </body>
+                </html>
+            """.trimIndent()
+
+            val attArray = JSONArray()
+            attachments.forEach { att ->
+                attArray.put(
+                    JSONObject().apply {
+                        put("filename", att.filename)
+                        put("content", att.base64Content)
+                        put("size", att.sizeBytes)
+                    }
+                )
+            }
+
             val payload = JSONObject().apply {
                 put("from_name", fromName.trim())
                 put("to_mail", toMail.trim())
                 put("to_name", "")
                 put("subject", subject.trim())
-                put("content", content)
-                put("is_html", isHtml)
+                put("content", htmlBody)
+                put("text_content", content)
+                put("is_html", true)
+                if (attachments.isNotEmpty()) {
+                    put("attachments", attArray)
+                }
             }
             val req = Request.Builder()
                 .url("${baseUrl()}/api/send_mail")
@@ -471,7 +503,7 @@ class NabiulMailApi(
 
     suspend fun fetchSentMails(
         jwt: String,
-        limit: Int = 30
+        limit: Int = 50
     ): Result<List<SentMailItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
@@ -487,13 +519,32 @@ class NabiulMailApi(
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
                         val rawJson = runCatching { JSONObject(o.optString("raw", "{}")) }.getOrNull()
+                        val attArr = rawJson?.optJSONArray("attachments")
+                        val atts = buildList {
+                            if (attArr != null) {
+                                for (j in 0 until attArr.length()) {
+                                    val ao = attArr.optJSONObject(j) ?: continue
+                                    add(
+                                        SentAttachmentMeta(
+                                            filename = ao.optString("filename", "file"),
+                                            sizeBytes = ao.optLong("size", 0L)
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        val textFallback = rawJson?.optString("text_content", "")?.takeIf { it.isNotBlank() }
+                        val rawContent = rawJson?.optString("content", "") ?: ""
                         add(
                             SentMailItem(
                                 id = o.optInt("id", i),
                                 address = o.optString("address", ""),
+                                fromName = rawJson?.optString("from_name", "") ?: "",
                                 toMail = rawJson?.optString("to_mail", "") ?: "",
                                 subject = rawJson?.optString("subject", "(No Subject)") ?: "(No Subject)",
-                                content = rawJson?.optString("content", "") ?: "",
+                                content = textFallback ?: rawContent.replace(Regex("<[^>]+>"), " ").trim(),
+                                isHtml = rawJson?.optBoolean("is_html", false) ?: false,
+                                attachments = atts,
                                 createdAt = o.optString("created_at", "")
                             )
                         )
