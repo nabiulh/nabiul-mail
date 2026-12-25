@@ -280,12 +280,7 @@ fun CreateCustomEmailDialog(
 ) {
     var prefix by remember { mutableStateOf("") }
     var selectedDomain by remember { mutableStateOf(domains.firstOrNull() ?: "nabiul.in") }
-    val fakePrefixes = remember {
-        listOf(
-            "nabiul", "arafat", "rafiq", "sadia", "tasnim", "mehedi",
-            "farhan", "nusrat", "tanvir", "rakib", "sumaiya", "hasib"
-        )
-    }
+    val fakePrefixes = `in`.nabiul.mail.model.NameSequenceGenerator.BASE_NAMES
 
     AlertDialog(
         onDismissRequest = onDismiss,

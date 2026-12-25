@@ -20,6 +20,7 @@ class MailboxStorage(context: Context) {
         private const val KEY_ADMIN_PASSWORD = "admin_password"
         private const val KEY_USER_EMAIL = "cloud_user_email"
         private const val KEY_USER_TOKEN = "cloud_user_token"
+        private const val KEY_NAME_SEQ_INDEX = "name_seq_index"
     }
 
     fun getMailboxes(): List<MailboxAccount> {
@@ -106,5 +107,11 @@ class MailboxStorage(context: Context) {
             .remove(KEY_USER_EMAIL)
             .remove(KEY_USER_TOKEN)
             .apply()
+    }
+
+    fun getNameSeqIndex(): Int = prefs.getInt(KEY_NAME_SEQ_INDEX, 0)
+
+    fun setNameSeqIndex(index: Int) {
+        prefs.edit().putInt(KEY_NAME_SEQ_INDEX, index).apply()
     }
 }

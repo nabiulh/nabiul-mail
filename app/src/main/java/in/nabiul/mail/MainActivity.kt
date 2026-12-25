@@ -47,6 +47,7 @@ import `in`.nabiul.mail.data.NabiulMailApi
 import `in`.nabiul.mail.model.AdminAddressItem
 import `in`.nabiul.mail.model.EmailMessage
 import `in`.nabiul.mail.model.MailboxAccount
+import `in`.nabiul.mail.model.NameSequenceGenerator
 import `in`.nabiul.mail.model.ServerSettings
 import `in`.nabiul.mail.ui.components.CloudSyncDialog
 import `in`.nabiul.mail.ui.components.CreateCustomEmailDialog
@@ -202,6 +203,46 @@ fun NabiulMailApp() {
         }
     }
 
+    fun createNextSequentialMailbox(domain: String) {
+        scope.launch {
+            isCreatingMail = true
+            var idx = storage.getNameSeqIndex()
+            var created: MailboxAccount? = null
+            var lastError: String? = null
+            for (attempt in 0 until 200) {
+                val candidate = NameSequenceGenerator.candidateAt(idx)
+                val res = api.createAddress(candidate, domain, cloudUserToken.ifBlank { null })
+                if (res.isSuccess) {
+                    created = res.getOrNull()
+                    storage.setNameSeqIndex(idx + 1)
+                    break
+                } else {
+                    val msg = res.exceptionOrNull()?.message.orEmpty()
+                    if (msg.contains("already exists", ignoreCase = true)) {
+                        idx += 1
+                        storage.setNameSeqIndex(idx)
+                    } else {
+                        lastError = msg
+                        break
+                    }
+                }
+            }
+            if (created != null) {
+                val updated = listOf(created) + mailboxes.filterNot { it.address == created.address }
+                mailboxes = updated
+                storage.saveMailboxes(updated)
+                activeMailbox = created
+                storage.setActiveAddress(created.address)
+                emails = emptyList()
+                copyToClipboard("Nabiul Mail", created.address)
+                refreshInbox()
+            } else {
+                showMessage("Create failed: ${lastError ?: "No available name found"}")
+            }
+            isCreatingMail = false
+        }
+    }
+
     // Initial load
     LaunchedEffect(Unit) {
         api.fetchSettings().onSuccess { serverSettings = it }
@@ -209,7 +250,7 @@ fun NabiulMailApp() {
             syncCloudAddresses(cloudUserToken)
         }
         if (activeMailbox == null && cloudUserToken.isBlank()) {
-            createMailbox("", serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
+            createNextSequentialMailbox(serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
         } else if (activeMailbox != null) {
             refreshInbox()
         }
@@ -306,7 +347,7 @@ fun NabiulMailApp() {
                             onCopyAddress = { addr -> copyToClipboard("Email", addr) },
                             onCopyOtp = { otp -> copyToClipboard("OTP", otp) },
                             onQuickCreateRandom = {
-                                createMailbox("", serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
+                                createNextSequentialMailbox(serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
                             },
                             onOpenCustomCreate = { showCustomDialog = true },
                             onOpenSwitcher = { showSwitcherSheet = true },
@@ -331,7 +372,7 @@ fun NabiulMailApp() {
                             isCreating = isCreatingMail,
                             isSyncing = isSyncingCloud,
                             onQuickCreateRandom = {
-                                createMailbox("", serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
+                                createNextSequentialMailbox(serverSettings.defaultDomains.firstOrNull() ?: "nabiul.in")
                             },
                             onOpenCustomCreate = { showCustomDialog = true },
                             onOpenCloudSync = {

@@ -42,6 +42,48 @@ enum class AppThemeMode(val label: String) {
     LIGHT("Light")
 }
 
+object NameSequenceGenerator {
+    val BASE_NAMES = listOf(
+        "suraj",
+        "nabil",
+        "habiba",
+        "afra",
+        "ahil",
+        "umeera",
+        "begum",
+        "mozaffar",
+        "akbar",
+        "sekale",
+        "ojifa",
+        "lalmohammad",
+        "alom",
+        "pappa",
+        "bhai",
+        "haba",
+        "raj"
+    )
+
+    private const val MAX_SERIAL = 999
+    private val plainCount = BASE_NAMES.size
+    private val serialTotal = plainCount * MAX_SERIAL
+
+    fun candidateAt(index: Int): String {
+        if (index < 0) return BASE_NAMES.first()
+        if (index < plainCount) {
+            return BASE_NAMES[index]
+        }
+        val offset = index - plainCount
+        if (offset < serialTotal) {
+            val nameIdx = offset / MAX_SERIAL
+            val num = (offset % MAX_SERIAL) + 1
+            return "${BASE_NAMES[nameIdx]}$num"
+        }
+        val name = BASE_NAMES.random()
+        val randomNum = (1000..999999).random()
+        return "$name$randomNum"
+    }
+}
+
 object EmailParser {
     private val otpRegex = Regex("""(?<!\d)(\d{4,8})(?!\d)""")
     private val otpContextRegex = Regex(
