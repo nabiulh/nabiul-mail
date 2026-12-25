@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -62,6 +63,7 @@ private const val DESKTOP_USER_AGENT =
 fun MailDetailScreen(
     mail: EmailMessage,
     onBack: () -> Unit,
+    onReply: (EmailMessage) -> Unit,
     onCopyOtp: (String) -> Unit,
     onCopyBody: (String) -> Unit,
     onDelete: (EmailMessage) -> Unit
@@ -116,6 +118,9 @@ fun MailDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { onReply(mail) }) {
+                        Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = "Reply")
+                    }
                     IconButton(onClick = { onCopyBody(mail.textBody) }) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Text")
                     }

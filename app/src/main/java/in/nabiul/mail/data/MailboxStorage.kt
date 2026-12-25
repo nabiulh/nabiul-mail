@@ -130,4 +130,15 @@ class MailboxStorage(context: Context) {
     fun setLastSeenMailId(address: String, mailId: Int) {
         prefs.edit().putInt("last_seen_mail_$address", mailId).apply()
     }
+
+    fun getMailboxPhotoBase64(address: String): String? =
+        prefs.getString("photo_$address", null)?.takeIf { it.isNotBlank() }
+
+    fun setMailboxPhotoBase64(address: String, base64: String?) {
+        if (base64.isNullOrBlank()) {
+            prefs.edit().remove("photo_$address").apply()
+        } else {
+            prefs.edit().putString("photo_$address", base64).apply()
+        }
+    }
 }

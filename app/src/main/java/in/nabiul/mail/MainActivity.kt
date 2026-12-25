@@ -6,8 +6,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -207,6 +211,11 @@ fun NabiulMailApp(
     var selectedMail by remember { mutableStateOf<EmailMessage?>(null) }
     var selectedSentMail by remember { mutableStateOf<SentMailItem?>(null) }
     var showComposeScreen by remember { mutableStateOf(false) }
+    var composeInitialTo by remember { mutableStateOf("") }
+    var composeInitialSubject by remember { mutableStateOf("") }
+    var composeInitialBody by remember { mutableStateOf("") }
+    var photoTargetAddress by remember { mutableStateOf<String?>(null) }
+    var photoRefreshTick by remember { mutableIntStateOf(0) }
     var showAboutDeveloper by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
     var showSwitcherSheet by remember { mutableStateOf(false) }
@@ -401,6 +410,28 @@ fun NabiulMailApp(
         contract = ActivityResultContracts.RequestPermission()
     ) { }
 
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        val targetAddr = photoTargetAddress ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            runCatching {
+                val bmp = context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it)
+                } ?: return@runCatching
+                val scaled = Bitmap.createScaledBitmap(bmp, 128, 128, true)
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                storage.setMailboxPhotoBase64(targetAddr, b64)
+                photoRefreshTick += 1
+                showMessage("Profile photo updated for $targetAddr")
+            }.onFailure {
+                showMessage("Could not load photo")
+            }
+        }
+    }
+
     LaunchedEffect(cloudUserToken) {
         NotificationHelper.ensureChannel(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -522,15 +553,32 @@ fun NabiulMailApp(
         } else if (showAboutDeveloper) {
             AboutDeveloperScreen(onBack = { showAboutDeveloper = false })
         } else if (showComposeScreen) {
+            val activeAddr = activeMailbox?.address ?: "nabiul.in"
+            val senderPhoto = remember(activeAddr, photoRefreshTick) {
+                storage.getMailboxPhotoBase64(activeAddr)
+            }
             ComposeScreen(
-                fromAddress = activeMailbox?.address ?: "nabiul.in",
+                fromAddress = activeAddr,
                 isSending = isSendingMail,
+                initialTo = composeInitialTo,
+                initialSubject = composeInitialSubject,
+                initialBody = composeInitialBody,
+                hasProfilePhoto = !senderPhoto.isNullOrBlank(),
                 onBack = { showComposeScreen = false },
                 onSend = { fromName, toMail, subj, body, attachments ->
                     val box = activeMailbox ?: return@ComposeScreen
                     scope.launch {
                         isSendingMail = true
-                        api.sendMail(box.jwt, fromName, toMail, subj, body, attachments)
+                        api.sendMail(
+                            jwt = box.jwt,
+                            fromName = fromName,
+                            fromAddress = box.address,
+                            toMail = toMail,
+                            subject = subj,
+                            content = body,
+                            attachments = attachments,
+                            senderPhotoBase64 = senderPhoto
+                        )
                             .onSuccess {
                                 showComposeScreen = false
                                 showMessage("Email sent to $toMail!")
@@ -563,6 +611,21 @@ fun NabiulMailApp(
             MailDetailScreen(
                 mail = selectedMail!!,
                 onBack = { selectedMail = null },
+                onReply = { mail ->
+                    val rawSrc = mail.source
+                    val emailMatch = Regex("""<([^>]+@[^>]+)>""").find(rawSrc)?.groupValues?.get(1)
+                        ?: rawSrc.trim()
+                    val cleanSubj = if (mail.subject.startsWith("Re:", ignoreCase = true)) {
+                        mail.subject
+                    } else {
+                        "Re: ${mail.subject}"
+                    }
+                    composeInitialTo = emailMatch
+                    composeInitialSubject = cleanSubj
+                    composeInitialBody = "\n\n--- On ${mail.createdAt}, ${mail.source} wrote ---\n${mail.textBody.take(600)}"
+                    selectedMail = null
+                    showComposeScreen = true
+                },
                 onCopyOtp = { otp -> copyToClipboard("OTP", otp) },
                 onCopyBody = { body -> copyToClipboard("Email text", body) },
                 onDelete = { mail ->
@@ -830,7 +893,12 @@ fun NabiulMailApp(
                     floatingActionButton = {
                         if (activeMailbox != null && (currentTab == NavTab.INBOX || currentTab == NavTab.SENT)) {
                             ExtendedFloatingActionButton(
-                                onClick = { showComposeScreen = true },
+                                onClick = {
+                                    composeInitialTo = ""
+                                    composeInitialSubject = ""
+                                    composeInitialBody = ""
+                                    showComposeScreen = true
+                                },
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 icon = { Icon(Icons.Rounded.Edit, contentDescription = "Compose") },
@@ -952,6 +1020,10 @@ fun NabiulMailApp(
                                 },
                                 onSelectMailbox = { account -> switchToMailbox(account) },
                                 onCopyText = { label, text -> copyToClipboard(label, text) },
+                                onPickPhoto = { account ->
+                                    photoTargetAddress = account.address
+                                    photoPicker.launch("image/*")
+                                },
                                 onDeleteMailbox = { account ->
                                     scope.launch {
                                         api.deleteAddress(account.jwt)
@@ -966,6 +1038,10 @@ fun NabiulMailApp(
                                         }
                                         showMessage("Removed ${account.address}")
                                     }
+                                },
+                                photoForAddress = { addr ->
+                                    photoRefreshTick
+                                    storage.getMailboxPhotoBase64(addr)
                                 }
                             )
 

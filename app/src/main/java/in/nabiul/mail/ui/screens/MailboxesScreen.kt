@@ -1,5 +1,8 @@
 package `in`.nabiul.mail.ui.screens
 
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,9 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
@@ -35,9 +40,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +68,9 @@ fun MailboxesScreen(
     onSignOutCloud: () -> Unit,
     onSelectMailbox: (MailboxAccount) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
-    onDeleteMailbox: (MailboxAccount) -> Unit
+    onPickPhoto: (MailboxAccount) -> Unit,
+    onDeleteMailbox: (MailboxAccount) -> Unit,
+    photoForAddress: (String) -> String? = { null }
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -203,7 +213,26 @@ fun MailboxesScreen(
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isActive) {
+                    val photoB64 = photoForAddress(account.address)
+                    val bitmap = remember(photoB64) {
+                        photoB64?.let {
+                            runCatching {
+                                val bytes = Base64.decode(it, Base64.DEFAULT)
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                    }
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = "Profile Photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                    } else if (isActive) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = "Active",
@@ -238,6 +267,13 @@ fun MailboxesScreen(
                         }
                     }
 
+                    IconButton(onClick = { onPickPhoto(account) }) {
+                        Icon(
+                            Icons.Rounded.AddAPhoto,
+                            contentDescription = "Set Profile Photo",
+                            tint = IndigoPrimary
+                        )
+                    }
                     IconButton(onClick = { onCopyText("Email", account.address) }) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Email")
                     }

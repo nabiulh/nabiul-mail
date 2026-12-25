@@ -445,23 +445,42 @@ class NabiulMailApi(
     suspend fun sendMail(
         jwt: String,
         fromName: String,
+        fromAddress: String,
         toMail: String,
         subject: String,
         content: String,
-        attachments: List<EmailAttachment> = emptyList()
+        attachments: List<EmailAttachment> = emptyList(),
+        senderPhotoBase64: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val escapedHtml = content
+            val finalSubject = subject.trim().ifBlank { "(No Subject)" }
+            val finalContent = content.trim().ifBlank {
+                if (attachments.isNotEmpty()) "Please find the attached file(s)." else " "
+            }
+            val escapedHtml = finalContent
                 .replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
                 .replace("\n", "<br/>")
+            val signatureHtml = if (!senderPhotoBase64.isNullOrBlank()) {
+                val safeName = fromName.trim().ifBlank { fromAddress }
+                """
+                <div style="margin-top:20px;padding-top:14px;border-top:1px solid #e5e7eb;display:flex;align-items:center;gap:12px;">
+                  <img src="data:image/jpeg;base64,$senderPhotoBase64" alt="$safeName" width="44" height="44" style="width:44px;height:44px;border-radius:50%;object-fit:cover;"/>
+                  <div style="font-size:13px;line-height:1.4;">
+                    <div style="font-weight:700;color:#111827;">$safeName</div>
+                    <div style="color:#6b7280;">$fromAddress</div>
+                  </div>
+                </div>
+                """.trimIndent()
+            } else ""
             val htmlBody = """
                 <!DOCTYPE html>
                 <html>
                 <head><meta charset="utf-8"/></head>
                 <body style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1f2937;line-height:1.6;font-size:15px;">
                   <div>$escapedHtml</div>
+                  $signatureHtml
                 </body>
                 </html>
             """.trimIndent()
@@ -481,9 +500,9 @@ class NabiulMailApi(
                 put("from_name", fromName.trim())
                 put("to_mail", toMail.trim())
                 put("to_name", "")
-                put("subject", subject.trim())
+                put("subject", finalSubject)
                 put("content", htmlBody)
-                put("text_content", content)
+                put("text_content", finalContent)
                 put("is_html", true)
                 if (attachments.isNotEmpty()) {
                     put("attachments", attArray)

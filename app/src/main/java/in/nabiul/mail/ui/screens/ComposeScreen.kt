@@ -54,6 +54,10 @@ import `in`.nabiul.mail.ui.theme.IndigoPrimary
 fun ComposeScreen(
     fromAddress: String,
     isSending: Boolean,
+    initialTo: String = "",
+    initialSubject: String = "",
+    initialBody: String = "",
+    hasProfilePhoto: Boolean = false,
     onBack: () -> Unit,
     onSend: (
         fromName: String,
@@ -65,9 +69,9 @@ fun ComposeScreen(
 ) {
     val context = LocalContext.current
     var fromName by remember { mutableStateOf("Nabiul Hasan") }
-    var toMail by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
+    var toMail by remember(initialTo) { mutableStateOf(initialTo) }
+    var subject by remember(initialSubject) { mutableStateOf(initialSubject) }
+    var content by remember(initialBody) { mutableStateOf(initialBody) }
     var attachments by remember { mutableStateOf<List<EmailAttachment>>(emptyList()) }
 
     fun readUriAsAttachment(uri: Uri): EmailAttachment? {
@@ -127,7 +131,7 @@ fun ComposeScreen(
                     }
                     IconButton(
                         onClick = { onSend(fromName, toMail, subject, content, attachments) },
-                        enabled = !isSending && toMail.isNotBlank() && subject.isNotBlank() && content.isNotBlank()
+                        enabled = !isSending && toMail.isNotBlank()
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
@@ -162,7 +166,7 @@ fun ComposeScreen(
                     modifier = Modifier.padding(end = 16.dp)
                 )
                 Text(
-                    text = fromAddress,
+                    text = if (hasProfilePhoto) "$fromAddress • Photo On" else fromAddress,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold
                 )
