@@ -29,7 +29,10 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.nabiul.mail.model.MailboxAccount
+import `in`.nabiul.mail.ui.theme.AmberWarm
 import `in`.nabiul.mail.ui.theme.IndigoPrimary
 import `in`.nabiul.mail.ui.theme.RoseDanger
 
@@ -58,6 +62,7 @@ import `in`.nabiul.mail.ui.theme.RoseDanger
 fun MailboxesScreen(
     mailboxes: List<MailboxAccount>,
     activeAddress: String?,
+    pinnedAddresses: List<String>,
     cloudUserEmail: String,
     isCreating: Boolean,
     isSyncing: Boolean,
@@ -67,6 +72,8 @@ fun MailboxesScreen(
     onSyncNow: () -> Unit,
     onSignOutCloud: () -> Unit,
     onSelectMailbox: (MailboxAccount) -> Unit,
+    onTogglePin: (MailboxAccount) -> Unit,
+    onMoveToTop: (MailboxAccount) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     onPickPhoto: (MailboxAccount) -> Unit,
     onDeleteMailbox: (MailboxAccount) -> Unit,
@@ -192,6 +199,8 @@ fun MailboxesScreen(
 
         items(mailboxes, key = { it.address }) { account ->
             val isActive = account.address == activeAddress
+            val isPinned = account.address in pinnedAddresses
+            val isFirstPinned = isPinned && pinnedAddresses.firstOrNull() == account.address
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(
@@ -250,23 +259,56 @@ fun MailboxesScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (isActive) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = IndigoPrimary.copy(alpha = 0.14f),
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                Text(
-                                    text = "Active Inbox",
-                                    color = IndigoPrimary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (isPinned) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = AmberWarm.copy(alpha = 0.18f),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "PRIMARY",
+                                        color = AmberWarm,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (isActive) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = IndigoPrimary.copy(alpha = 0.14f),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Active",
+                                        color = IndigoPrimary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
+                    if (isPinned && !isFirstPinned) {
+                        IconButton(onClick = { onMoveToTop(account) }) {
+                            Icon(
+                                Icons.Rounded.VerticalAlignTop,
+                                contentDescription = "Move to Top",
+                                tint = IndigoPrimary
+                            )
+                        }
+                    }
+                    IconButton(onClick = { onTogglePin(account) }) {
+                        Icon(
+                            Icons.Rounded.PushPin,
+                            contentDescription = if (isPinned) "Unpin Primary" else "Pin as Primary",
+                            tint = if (isPinned) AmberWarm else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(onClick = { onPickPhoto(account) }) {
                         Icon(
                             Icons.Rounded.AddAPhoto,
@@ -277,15 +319,22 @@ fun MailboxesScreen(
                     IconButton(onClick = { onCopyText("Email", account.address) }) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Email")
                     }
-                    IconButton(onClick = { onCopyText("Access JWT", account.jwt) }) {
-                        Icon(Icons.Rounded.Key, contentDescription = "Copy Credential")
-                    }
-                    IconButton(onClick = { onDeleteMailbox(account) }) {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete Mailbox",
-                            tint = RoseDanger
-                        )
+                    if (isPinned) {
+                        IconButton(onClick = { onDeleteMailbox(account) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Protected Primary Email",
+                                tint = AmberWarm
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = { onDeleteMailbox(account) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete Mailbox",
+                                tint = RoseDanger
+                            )
+                        }
                     }
                 }
             }

@@ -22,6 +22,7 @@ class MailboxStorage(context: Context) {
         private const val KEY_USER_EMAIL = "cloud_user_email"
         private const val KEY_USER_TOKEN = "cloud_user_token"
         private const val KEY_NAME_SEQ_INDEX = "name_seq_index"
+        private const val KEY_PINNED_ADDRESSES = "pinned_addresses_json"
     }
 
     fun getMailboxes(): List<MailboxAccount> {
@@ -140,5 +141,22 @@ class MailboxStorage(context: Context) {
         } else {
             prefs.edit().putString("photo_$address", base64).apply()
         }
+    }
+
+    fun getPinnedAddresses(): List<String> {
+        val raw = prefs.getString(KEY_PINNED_ADDRESSES, "[]") ?: "[]"
+        val arr = JSONArray(raw)
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i)
+                if (s.isNotBlank()) add(s)
+            }
+        }
+    }
+
+    fun setPinnedAddresses(list: List<String>) {
+        val arr = JSONArray()
+        list.distinct().forEach { arr.put(it) }
+        prefs.edit().putString(KEY_PINNED_ADDRESSES, arr.toString()).apply()
     }
 }

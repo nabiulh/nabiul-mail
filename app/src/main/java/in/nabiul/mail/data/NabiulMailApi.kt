@@ -442,6 +442,32 @@ class NabiulMailApi(
         }
     }
 
+    suspend fun adminBindAddress(
+        adminPassword: String,
+        userEmail: String,
+        addressId: Int
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("user_email", userEmail.trim())
+                put("address_id", addressId)
+            }
+            val req = Request.Builder()
+                .url("${baseUrl()}/admin/users/bind_address")
+                .header("x-admin-auth", adminPassword)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    if (!body.contains("already", ignoreCase = true)) {
+                        error("HTTP ${resp.code}: $body")
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun sendMail(
         jwt: String,
         fromName: String,

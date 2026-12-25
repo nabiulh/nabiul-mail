@@ -119,6 +119,7 @@ import `in`.nabiul.mail.ui.screens.MailboxesScreen
 import `in`.nabiul.mail.ui.screens.SentDetailScreen
 import `in`.nabiul.mail.ui.screens.SentScreen
 import `in`.nabiul.mail.ui.screens.SettingsScreen
+import `in`.nabiul.mail.ui.theme.AmberWarm
 import `in`.nabiul.mail.ui.theme.CyanAccent
 import `in`.nabiul.mail.ui.theme.EmeraldOtp
 import `in`.nabiul.mail.ui.theme.IndigoPrimary
@@ -189,7 +190,15 @@ fun NabiulMailApp(
     var autoRefreshEnabled by remember { mutableStateOf(storage.isAutoRefreshEnabled()) }
     var serverSettings by remember { mutableStateOf(ServerSettings()) }
 
-    var mailboxes by remember { mutableStateOf(storage.getMailboxes()) }
+    var pinnedAddresses by remember { mutableStateOf(storage.getPinnedAddresses()) }
+    fun sortWithPinned(list: List<MailboxAccount>, pinned: List<String> = pinnedAddresses): List<MailboxAccount> {
+        val byAddr = list.associateBy { it.address }
+        val pinnedBoxes = pinned.mapNotNull { byAddr[it] }
+        val unpinnedBoxes = list.filterNot { it.address in pinned }
+        return pinnedBoxes + unpinnedBoxes
+    }
+
+    var mailboxes by remember { mutableStateOf(sortWithPinned(storage.getMailboxes())) }
     var activeMailbox by remember {
         mutableStateOf(
             storage.getActiveAddress()?.let { addr ->
@@ -314,6 +323,33 @@ fun NabiulMailApp(
         refreshSent()
     }
 
+    fun togglePinMailbox(account: MailboxAccount) {
+        val updatedPinned = if (account.address in pinnedAddresses) {
+            pinnedAddresses.filterNot { it == account.address }
+        } else {
+            listOf(account.address) + pinnedAddresses
+        }
+        pinnedAddresses = updatedPinned
+        storage.setPinnedAddresses(updatedPinned)
+        val sorted = sortWithPinned(mailboxes, updatedPinned)
+        mailboxes = sorted
+        storage.saveMailboxes(sorted)
+        showMessage(
+            if (account.address in updatedPinned) "${account.address} pinned as Primary"
+            else "${account.address} unpinned"
+        )
+    }
+
+    fun movePinnedToTop(account: MailboxAccount) {
+        val updatedPinned = listOf(account.address) + pinnedAddresses.filterNot { it == account.address }
+        pinnedAddresses = updatedPinned
+        storage.setPinnedAddresses(updatedPinned)
+        val sorted = sortWithPinned(mailboxes, updatedPinned)
+        mailboxes = sorted
+        storage.saveMailboxes(sorted)
+        showMessage("${account.address} moved to top")
+    }
+
     fun syncCloudAddresses(token: String) {
         if (token.isBlank()) return
         scope.launch {
@@ -327,7 +363,7 @@ fun NabiulMailApp(
             }
             api.fetchBoundAddresses(token)
                 .onSuccess { remoteList ->
-                    val merged = (remoteList + validLocal).distinctBy { it.address }
+                    val merged = sortWithPinned((remoteList + validLocal).distinctBy { it.address })
                     mailboxes = merged
                     storage.saveMailboxes(merged)
                     val curAddr = activeMailbox?.address
@@ -356,7 +392,7 @@ fun NabiulMailApp(
             isCreatingMail = true
             api.createAddress(prefix, domain, cloudUserToken.ifBlank { null })
                 .onSuccess { created ->
-                    val updated = listOf(created) + mailboxes.filterNot { it.address == created.address }
+                    val updated = sortWithPinned(listOf(created) + mailboxes.filterNot { it.address == created.address })
                     mailboxes = updated
                     storage.saveMailboxes(updated)
                     switchToMailbox(created)
@@ -394,7 +430,7 @@ fun NabiulMailApp(
                 }
             }
             if (created != null) {
-                val updated = listOf(created) + mailboxes.filterNot { it.address == created.address }
+                val updated = sortWithPinned(listOf(created) + mailboxes.filterNot { it.address == created.address })
                 mailboxes = updated
                 storage.saveMailboxes(updated)
                 switchToMailbox(created)
@@ -728,6 +764,7 @@ fun NabiulMailApp(
                             ) {
                                 items(mailboxes, key = { it.address }) { box ->
                                     val isSelected = box.address == activeMailbox?.address
+                                    val isPinned = box.address in pinnedAddresses
                                     val avColor = avatarPalette[kotlin.math.abs(box.address.hashCode()) % avatarPalette.size]
                                     val letter = box.address.firstOrNull()?.uppercaseChar()?.toString() ?: "N"
 
@@ -763,15 +800,24 @@ fun NabiulMailApp(
                                                 )
                                             }
                                             Spacer(Modifier.width(12.dp))
-                                            Text(
-                                                text = box.address,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = box.address,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = if (isSelected || isPinned) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (isPinned) {
+                                                    Text(
+                                                        text = "PRIMARY • PROTECTED",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = AmberWarm,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                }
+                                            }
                                             IconButton(
                                                 onClick = { copyToClipboard("Email", box.address) },
                                                 modifier = Modifier.size(32.dp)
@@ -1000,6 +1046,7 @@ fun NabiulMailApp(
                             NavTab.MAILBOXES -> MailboxesScreen(
                                 mailboxes = mailboxes,
                                 activeAddress = activeMailbox?.address,
+                                pinnedAddresses = pinnedAddresses,
                                 cloudUserEmail = cloudUserEmail,
                                 isCreating = isCreatingMail,
                                 isSyncing = isSyncingCloud,
@@ -1019,12 +1066,18 @@ fun NabiulMailApp(
                                     showMessage("Signed out")
                                 },
                                 onSelectMailbox = { account -> switchToMailbox(account) },
+                                onTogglePin = { account -> togglePinMailbox(account) },
+                                onMoveToTop = { account -> movePinnedToTop(account) },
                                 onCopyText = { label, text -> copyToClipboard(label, text) },
                                 onPickPhoto = { account ->
                                     photoTargetAddress = account.address
                                     photoPicker.launch("image/*")
                                 },
                                 onDeleteMailbox = { account ->
+                                    if (account.address in pinnedAddresses) {
+                                        showMessage("Primary email is protected! Unpin first to delete.")
+                                        return@MailboxesScreen
+                                    }
                                     scope.launch {
                                         api.deleteAddress(account.jwt)
                                         val updated = mailboxes.filterNot { it.address == account.address }
@@ -1062,6 +1115,16 @@ fun NabiulMailApp(
                                             .onSuccess { (count, list) ->
                                                 adminTotalCount = count
                                                 adminAddresses = list
+                                                if (cloudUserEmail.isNotBlank() && cloudUserToken.isNotBlank()) {
+                                                    val existingNames = mailboxes.map { it.address }.toSet()
+                                                    val unbound = list.filter { it.name !in existingNames }
+                                                    if (unbound.isNotEmpty()) {
+                                                        unbound.forEach { item ->
+                                                            api.adminBindAddress(pwd, cloudUserEmail, item.id)
+                                                        }
+                                                        syncCloudAddresses(cloudUserToken)
+                                                    }
+                                                }
                                             }
                                             .onFailure { err ->
                                                 adminError = err.message ?: "Failed to authenticate"
