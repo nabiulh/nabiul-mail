@@ -248,7 +248,36 @@ fun NabiulMailApp(
                     secondsUntilRefresh = 10
                 }
                 .onFailure { err ->
-                    showMessage("Refresh failed: ${err.message}")
+                    val msg = err.message.orEmpty()
+                    if (msg.contains("401") || msg.contains("Invalid address credential", ignoreCase = true)) {
+                        // Auto-heal: refresh JWT from cloud or remove deleted mailbox
+                        val token = cloudUserToken
+                        val refreshed = if (token.isNotBlank()) {
+                            api.fetchBoundAddresses(token).getOrNull()
+                        } else null
+                        val updatedBox = refreshed?.firstOrNull { it.address == box.address }
+                        if (updatedBox != null) {
+                            val newList = refreshed
+                            mailboxes = newList
+                            storage.saveMailboxes(newList)
+                            activeMailbox = updatedBox
+                            storage.setActiveAddress(updatedBox.address)
+                            api.fetchMails(updatedBox.jwt).onSuccess { emails = it }
+                        } else {
+                            val cleaned = mailboxes.filterNot { it.address == box.address }
+                            mailboxes = cleaned
+                            storage.saveMailboxes(cleaned)
+                            activeMailbox = cleaned.firstOrNull()
+                            storage.setActiveAddress(activeMailbox?.address)
+                            emails = emptyList()
+                            if (activeMailbox != null) {
+                                api.fetchMails(activeMailbox!!.jwt).onSuccess { emails = it }
+                            }
+                            showMessage("Removed expired/deleted mailbox ${box.address}")
+                        }
+                    } else {
+                        showMessage("Refresh failed: $msg")
+                    }
                 }
             isLoadingMails = false
         }
@@ -280,16 +309,29 @@ fun NabiulMailApp(
         if (token.isBlank()) return
         scope.launch {
             isSyncingCloud = true
-            mailboxes.forEach { box ->
-                api.bindAddress(box.jwt, token)
+            val validLocal = mutableListOf<MailboxAccount>()
+            for (box in mailboxes) {
+                val bindRes = api.bindAddress(box.jwt, token)
+                if (bindRes.isSuccess) {
+                    validLocal.add(box)
+                }
             }
             api.fetchBoundAddresses(token)
                 .onSuccess { remoteList ->
-                    val merged = (remoteList + mailboxes).distinctBy { it.address }
+                    val merged = (remoteList + validLocal).distinctBy { it.address }
                     mailboxes = merged
                     storage.saveMailboxes(merged)
-                    if (activeMailbox == null && merged.isNotEmpty()) {
+                    val curAddr = activeMailbox?.address
+                    val refreshedActive = merged.firstOrNull { it.address == curAddr }
+                    if (refreshedActive != null) {
+                        activeMailbox = refreshedActive
+                        storage.setActiveAddress(refreshedActive.address)
+                    } else if (merged.isNotEmpty()) {
                         switchToMailbox(merged.first())
+                    } else {
+                        activeMailbox = null
+                        storage.setActiveAddress(null)
+                        emails = emptyList()
                     }
                     showMessage("Synced ${merged.size} lifetime mailboxes")
                 }
