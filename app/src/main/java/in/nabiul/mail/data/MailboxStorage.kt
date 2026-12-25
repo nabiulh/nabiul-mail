@@ -123,4 +123,11 @@ class MailboxStorage(context: Context) {
     fun setNameSeqIndex(index: Int) {
         prefs.edit().putInt(KEY_NAME_SEQ_INDEX, index).apply()
     }
+
+    fun getLastSeenMailId(address: String): Int =
+        prefs.getInt("last_seen_mail_$address", -1)
+
+    fun setLastSeenMailId(address: String, mailId: Int) {
+        prefs.edit().putInt("last_seen_mail_$address", mailId).apply()
+    }
 }

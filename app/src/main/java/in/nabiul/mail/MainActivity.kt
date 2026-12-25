@@ -1,13 +1,20 @@
 package `in`.nabiul.mail
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +99,8 @@ import `in`.nabiul.mail.model.MailboxAccount
 import `in`.nabiul.mail.model.NameSequenceGenerator
 import `in`.nabiul.mail.model.SentMailItem
 import `in`.nabiul.mail.model.ServerSettings
+import `in`.nabiul.mail.notification.MailCheckWorker
+import `in`.nabiul.mail.notification.NotificationHelper
 import `in`.nabiul.mail.ui.components.AuthorizedLoginScreen
 import `in`.nabiul.mail.ui.components.CloudSyncDialog
 import `in`.nabiul.mail.ui.components.CreateCustomEmailDialog
@@ -116,11 +125,36 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pendingOpenAddress = mutableStateOf<String?>(null)
+    private val pendingOpenMailId = mutableStateOf<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleNotifIntent(intent)
         enableEdgeToEdge()
         setContent {
-            NabiulMailApp()
+            NabiulMailApp(
+                pendingOpenAddress = pendingOpenAddress.value,
+                pendingOpenMailId = pendingOpenMailId.value,
+                onConsumedPendingOpen = {
+                    pendingOpenAddress.value = null
+                    pendingOpenMailId.value = null
+                }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleNotifIntent(intent)
+    }
+
+    private fun handleNotifIntent(intent: Intent?) {
+        val addr = intent?.getStringExtra("open_address")
+        val mailId = intent?.getIntExtra("open_mail_id", -1) ?: -1
+        if (!addr.isNullOrBlank()) {
+            pendingOpenAddress.value = addr
+            if (mailId > 0) pendingOpenMailId.value = mailId
         }
     }
 }
@@ -134,7 +168,11 @@ private enum class NavTab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun NabiulMailApp() {
+fun NabiulMailApp(
+    pendingOpenAddress: String? = null,
+    pendingOpenMailId: Int? = null,
+    onConsumedPendingOpen: () -> Unit = {}
+) {
     val context = LocalContext.current
     val storage = remember { MailboxStorage(context) }
     var apiBaseUrl by remember { mutableStateOf(storage.getApiBaseUrl()) }
@@ -317,14 +355,68 @@ fun NabiulMailApp() {
         }
     }
 
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
     LaunchedEffect(cloudUserToken) {
+        NotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
         api.fetchSettings().onSuccess { serverSettings = it }
         if (cloudUserToken.isNotBlank()) {
+            MailCheckWorker.schedule(context)
             syncCloudAddresses(cloudUserToken)
             if (activeMailbox != null) {
                 refreshInbox()
                 refreshSent()
             }
+        }
+    }
+
+    LaunchedEffect(pendingOpenAddress, pendingOpenMailId, mailboxes) {
+        val targetAddr = pendingOpenAddress ?: return@LaunchedEffect
+        val targetBox = mailboxes.firstOrNull { it.address == targetAddr }
+        if (targetBox != null) {
+            switchToMailbox(targetBox)
+            if (pendingOpenMailId != null) {
+                api.fetchMails(targetBox.jwt).onSuccess { list ->
+                    emails = list
+                    selectedMail = list.firstOrNull { it.id == pendingOpenMailId }
+                }
+            }
+            onConsumedPendingOpen()
+        }
+    }
+
+    // Check ALL mailboxes periodically for instant stylish notifications
+    LaunchedEffect(cloudUserToken, mailboxes.size) {
+        while (cloudUserToken.isNotBlank() && mailboxes.isNotEmpty()) {
+            for (box in mailboxes) {
+                val list = api.fetchMails(box.jwt, limit = 10).getOrNull() ?: continue
+                if (list.isEmpty()) continue
+                val maxId = list.maxOf { it.id }
+                val lastSeen = storage.getLastSeenMailId(box.address)
+                if (lastSeen == -1) {
+                    storage.setLastSeenMailId(box.address, maxId)
+                } else if (maxId > lastSeen) {
+                    list.filter { it.id > lastSeen }.sortedBy { it.id }.forEach { newMail ->
+                        NotificationHelper.showNewMailNotification(context, box.address, newMail)
+                    }
+                    storage.setLastSeenMailId(box.address, maxId)
+                    if (box.address == activeMailbox?.address) {
+                        emails = list
+                    }
+                }
+            }
+            delay(15000L)
         }
     }
 
